@@ -42,6 +42,11 @@ export function listStagedFiles(root: string): string[] {
   return splitZ(git(root, ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z', '--relative']));
 }
 
+/** Tracked files that differ from HEAD in the index or in the working tree. */
+export function listChangedFiles(root: string): string[] {
+  return splitZ(git(root, ['diff', '--name-only', '-z', '--relative', '--no-renames', 'HEAD']));
+}
+
 /** Renamed files of the staged changes (or of the working tree against HEAD): new path to old path. */
 export function listRenames(root: string, mode: { staged: boolean }): Map<string, string> {
   const base = ['diff', '--name-status', '-M', '-z', '--relative'];

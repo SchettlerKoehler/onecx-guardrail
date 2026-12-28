@@ -84,3 +84,19 @@ test('an invalid tsconfig is an error even when no function is inspected', () =>
   assert.equal(run.status, 2);
   assert.match(run.stderr, /missing\.json/);
 });
+
+test('an invalid tsconfig of another project matters only when functions are inspected', () => {
+  const repo = createRepo();
+  write(repo, 'libs/one/tsconfig.json', '{');
+  write(repo, 'libs/one/a.ts', 'export const x = 1;\n');
+  write(repo, 'libs/two/tsconfig.json', '{}');
+  write(repo, 'libs/two/b.ts', 'export const y = 1;\n');
+  commitAll(repo);
+  write(repo, 'libs/two/b.ts', 'export const y = 2;\n');
+  git(repo, 'add', '-A');
+  assert.equal(runCli(repo, ['--staged']).status, 0);
+
+  write(repo, 'libs/two/b.ts', 'export const y = () => 2;\n');
+  git(repo, 'add', '-A');
+  assert.equal(runCli(repo, ['--staged']).status, 2);
+});

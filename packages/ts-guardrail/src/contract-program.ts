@@ -1,26 +1,61 @@
 import * as path from 'node:path';
 import * as ts from 'typescript';
+import { cachedSystem } from './cached-system';
+import { programKey } from './program-key';
+import { SharedFiles } from './shared-files';
+
+/** What a program is made of; projects with the same key can share one. */
+export interface Settings {
+  key: string;
+  options: ts.CompilerOptions;
+  names: string[];
+}
+
+/** The installed dependencies of a run, which the working tree and HEAD have in common. */
+export class Dependencies {
+  readonly system = cachedSystem();
+  readonly sharedFiles = new SharedFiles();
+
+  constructor(readonly root: string) {}
+}
 
 export class ContractProgram {
-  constructor(private readonly root: string, private readonly files: string[], private readonly dependenciesRoot: string) {}
+  private readonly known = new Map<string | undefined, Settings>();
+
+  constructor(private readonly root: string, private readonly files: string[], private readonly dependencies: Dependencies) {}
 
   private remap(fileName: string): string {
     const relative = path.relative(this.root, fileName);
-    return this.root !== this.dependenciesRoot && relative.split(path.sep).includes('node_modules')
-      ? path.join(this.dependenciesRoot, relative) : fileName;
+    return this.root !== this.dependencies.root && relative.split(path.sep).includes('node_modules')
+      ? path.join(this.dependencies.root, relative) : fileName;
   }
 
   private configHost(): ts.ParseConfigHost {
+    const { system } = this.dependencies;
     return {
-      ...ts.sys,
-      readFile: (name) => ts.sys.readFile(this.remap(name)),
-      fileExists: (name) => ts.sys.fileExists(this.remap(name)),
-      directoryExists: (name) => ts.sys.directoryExists(this.remap(name)),
-      realpath: (name) => ts.sys.realpath ? ts.sys.realpath(this.remap(name)) : this.remap(name),
+      ...system,
+      readFile: (name) => system.readFile(this.remap(name)),
+      fileExists: (name) => system.fileExists(this.remap(name)),
+      directoryExists: (name) => system.directoryExists(this.remap(name)),
+      realpath: (name) => system.realpath(this.remap(name)),
     };
   }
 
-  private settings(config: string | undefined): { options: ts.CompilerOptions; names: string[] } {
+  /** Compiler options and root files of a project; throws when its tsconfig.json is invalid. */
+  settings(config: string | undefined): Settings {
+    const settings = this.known.get(config) ?? this.readSettings(config);
+    this.known.set(config, settings);
+    return settings;
+  }
+
+  private readSettings(config: string | undefined): Settings {
+    const { names, options } = this.readConfig(config);
+    const own = new Set(this.files.map((name) => path.join(this.root, name)));
+    const others = names.filter((name) => !own.has(name)).sort();
+    return { names, options, key: `${programKey(config, options, this.dependencies.system)}${others.join('|')}` };
+  }
+
+  private readConfig(config: string | undefined): Omit<Settings, 'key'> {
     const names = this.files.map((name) => path.join(this.root, name));
     if (!config) return { names, options: { target: ts.ScriptTarget.Latest, moduleResolution: ts.ModuleResolutionKind.Node10 } };
     const host = this.configHost();
@@ -33,21 +68,18 @@ export class ContractProgram {
   }
 
   private compilerHost(options: ts.CompilerOptions): ts.CompilerHost {
+    const { system } = this.dependencies;
     const host = ts.createCompilerHost(options);
-    if (this.root === this.dependenciesRoot) return host;
     const readFile = host.readFile.bind(host);
-    const fileExists = host.fileExists.bind(host);
-    const directoryExists = host.directoryExists?.bind(host);
-    const realpath = host.realpath?.bind(host);
     host.readFile = (name) => readFile(this.remap(name));
-    host.fileExists = (name) => fileExists(this.remap(name));
-    if (directoryExists) host.directoryExists = (name) => directoryExists(this.remap(name));
-    if (realpath) host.realpath = (name) => realpath(this.remap(name));
+    host.fileExists = (name) => system.fileExists(this.remap(name));
+    host.directoryExists = (name) => system.directoryExists(this.remap(name));
+    host.realpath = (name) => system.realpath(this.remap(name));
+    host.getDirectories = system.getDirectories;
     return host;
   }
 
-  create(config: string | undefined): ts.Program {
-    const { names, options } = this.settings(config);
-    return ts.createProgram(names, options, this.compilerHost(options));
+  create({ names, options }: Settings): ts.Program {
+    return ts.createProgram(names, options, this.dependencies.sharedFiles.attach(this.compilerHost(options), options));
   }
 }

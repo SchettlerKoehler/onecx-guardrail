@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- TypeScript: runs are several times faster, with and without `--staged`, with the same results.
+  - A tree without changes against `HEAD` is not analyzed at all.
+  - Files that are the same as in `HEAD` are only analyzed when other files can change their result (fan-out, callback contracts).
+  - The type checker only looks at the usages of functions that exceed a signature limit, and projects with equal compiler options share one program.
+  - Cycles and clones are checked in parallel to the metrics.
+- TypeScript: usages in git-ignored source files no longer decide a callback contract.
+
 ### Removed
 
 - README: the `npx github:onecx/onecx-guardrail#v<version>` route. It fails with `Cannot find module`, because the install leaves out the built code. Use the npm package.

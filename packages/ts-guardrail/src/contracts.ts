@@ -1,135 +1,23 @@
 import * as path from 'node:path';
 import * as ts from 'typescript';
-import { ContractProgram } from './contract-program';
-import { Contract, ContractResolver, Invocation, Usage } from './contract-signatures';
-import { FunctionNode, isFunctionNode } from './functions';
+import { ContractIndex, UsageScope } from './contract-index';
+import { ContractProgram, Dependencies, Settings } from './contract-program';
+import { Contract } from './contract-signatures';
+import { FunctionNode } from './functions';
+import { functionKey, ProjectUsages } from './project-usages';
 
-function unwrapped(expression: ts.Expression): ts.Expression {
-  let current = expression;
-  while (ts.isParenthesizedExpression(current) || ts.isAsExpression(current) ||
-    ts.isTypeAssertionExpression(current) || ts.isNonNullExpression(current) || ts.isSatisfiesExpression(current)) {
-    current = current.expression;
-  }
-  return current;
+/** A function by its position; `file` is relative to the root. */
+export interface FunctionRef {
+  file: string;
+  node: FunctionNode;
 }
 
-function initializer(declaration: ts.Declaration): ts.Expression | undefined {
-  if (ts.isVariableDeclaration(declaration) || ts.isPropertyDeclaration(declaration) || ts.isPropertyAssignment(declaration)) {
-    return declaration.initializer;
-  }
-  return undefined;
-}
-
-function functionKey(fileName: string, node: FunctionNode): string {
-  return `${path.resolve(fileName)}:${node.pos}`;
-}
-
-class Project {
-  private readonly checker: ts.TypeChecker;
-  private readonly resolver: ContractResolver;
-  private readonly usages = new Map<FunctionNode, Usage[]>();
-
-  constructor(program: ts.Program, config: string | undefined) {
-    this.checker = program.getTypeChecker();
-    this.resolver = new ContractResolver(program);
-    for (const sf of program.getSourceFiles()) {
-      if (!sf.isDeclarationFile && !program.isSourceFileFromExternalLibrary(sf) &&
-          ts.findConfigFile(path.dirname(sf.fileName), ts.sys.fileExists) === config) this.visit(sf);
-    }
-  }
-
-  private symbolFor(node: ts.Expression): ts.Symbol | undefined {
-    const symbol = ts.isIdentifier(node) && ts.isShorthandPropertyAssignment(node.parent)
-      ? this.checker.getShorthandAssignmentValueSymbol(node.parent) : this.checker.getSymbolAtLocation(node);
-    return symbol && (symbol.flags & ts.SymbolFlags.Alias) ? this.checker.getAliasedSymbol(symbol) : symbol;
-  }
-
-  private functionFor(expression: ts.Expression, seen = new Set<ts.Symbol>()): FunctionNode | undefined {
-    const node = unwrapped(expression);
-    if (isFunctionNode(node)) return node;
-    const symbol = this.symbolFor(node);
-    if (!symbol || seen.has(symbol)) return undefined;
-    seen.add(symbol);
-    for (const declaration of symbol.declarations ?? []) {
-      if (isFunctionNode(declaration) && declaration.body) return declaration;
-      const value = initializer(declaration);
-      const found = value && this.functionFor(value, seen);
-      if (found) return found;
-    }
-    return undefined;
-  }
-
-  private bindTarget(expression: ts.Expression, seen = new Set<ts.Symbol>()): ts.Expression | undefined {
-    const node = unwrapped(expression);
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'bind') {
-      return node.expression.expression;
-    }
-    const symbol = this.symbolFor(node);
-    if (!symbol || seen.has(symbol)) return undefined;
-    seen.add(symbol);
-    for (const declaration of symbol.declarations ?? []) {
-      const value = initializer(declaration);
-      const target = value && this.bindTarget(value, seen);
-      if (target) return target;
-    }
-    return undefined;
-  }
-
-  private calledFunction(expression: ts.Expression): FunctionNode | undefined {
-    const found = this.functionFor(expression);
-    if (found) return found;
-    const target = this.bindTarget(expression);
-    return target && this.functionFor(target);
-  }
-
-  private add(node: FunctionNode | undefined, usage: Usage): void {
-    if (!node) return;
-    const usages = this.usages.get(node) ?? [];
-    usages.push(usage);
-    this.usages.set(node, usages);
-  }
-
-  private objectMember(call: Invocation, object: ts.ObjectLiteralExpression, property: ts.ObjectLiteralElementLike): void {
-    if (ts.isPropertyAssignment(property)) return this.callbackArguments(call, property.initializer);
-    if (!ts.isMethodDeclaration(property) && !ts.isShorthandPropertyAssignment(property)) return;
-    const name = property.name;
-    if (!ts.isIdentifier(name) && !ts.isStringLiteralLike(name) && !ts.isNumericLiteral(name)) return;
-    const symbol = this.checker.getContextualType(object)?.getProperty(name.text);
-    const contextual = symbol && this.checker.getTypeOfSymbolAtLocation(symbol, object);
-    const callback = ts.isMethodDeclaration(property) ? property : this.functionFor(property.name);
-    this.add(callback, { call, argument: object, contextual });
-  }
-
-  private callbackArguments(call: Invocation, argument: ts.Expression): void {
-    const expression = unwrapped(argument);
-    this.add(this.functionFor(expression), { call, argument: expression });
-    if (ts.isObjectLiteralExpression(expression)) {
-      for (const property of expression.properties) this.objectMember(call, expression, property);
-    } else if (ts.isArrayLiteralExpression(expression)) {
-      for (const element of expression.elements) {
-        if (!ts.isSpreadElement(element) && !ts.isOmittedExpression(element)) this.callbackArguments(call, element);
-      }
-    }
-  }
-
-  private visit(node: ts.Node): void {
-    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-      this.add(this.calledFunction(node.expression), 'direct');
-      if (ts.isPropertyAccessExpression(node.expression) &&
-          (node.expression.name.text === 'call' || node.expression.name.text === 'apply')) {
-        this.add(this.calledFunction(node.expression.expression), 'direct');
-      }
-      for (const argument of node.arguments ?? []) {
-        if (!ts.isSpreadElement(argument)) this.callbackArguments(node, argument);
-      }
-    }
-    ts.forEachChild(node, (child) => this.visit(child));
-  }
-
-  contracts(): Array<[string, Contract]> {
-    return [...this.usages].map(([node, usages]) =>
-      [functionKey(node.getSourceFile().fileName, node), this.resolver.resolve(usages)]);
-  }
+/** The usages to look at in one program, collected from all requested functions. */
+interface ProgramSearch {
+  settings: Settings;
+  files: Set<string>;
+  names: Set<string>;
+  functions: Set<string>;
 }
 
 function mergeContracts(a: Contract, b: Contract): Contract {
@@ -143,40 +31,72 @@ function mergeContracts(a: Contract, b: Contract): Contract {
 const NO_CONTRACT: Contract = { required: 0, booleanParameters: new Set(), unresolved: false };
 
 /**
- * Contracts of all functions passed as callbacks, including usages outside the inspected set.
- * A program with its dependencies takes hundreds of megabytes, so only one tsconfig's program is
- * alive at a time and nothing kept here may refer to its nodes, types or symbols.
+ * Contracts of functions passed as callbacks, including usages outside the inspected set. Only the
+ * programs that can decide a requested contract are built. A program with its dependencies takes
+ * hundreds of megabytes, so only one is alive at a time and nothing kept here may refer to its nodes,
+ * types or symbols.
  */
 export class CallbackContracts {
   private readonly programs: ContractProgram;
-  private combined: Map<string, Contract> | undefined;
+  private readonly contracts = new Map<string, Contract>();
+  private readonly requested = new Set<string>();
+  private readonly configs = new Map<string, string | undefined>();
+  private index: ContractIndex | undefined;
 
-  constructor(private readonly root: string, private readonly files: string[], dependenciesRoot = root) {
-    this.programs = new ContractProgram(root, files, dependenciesRoot);
-  }
-
-  /** Resolves all contracts, so that an invalid tsconfig.json is reported for every analysed file. */
-  load(): Map<string, Contract> {
-    this.combined ??= this.collect();
-    return this.combined;
+  constructor(private readonly root: string, private readonly files: string[], readonly dependencies = new Dependencies(root)) {
+    this.programs = new ContractProgram(root, files, dependencies);
   }
 
   contract(file: string, node: FunctionNode): Contract {
-    return this.load().get(functionKey(path.join(this.root, file), node)) ?? NO_CONTRACT;
+    this.resolve([{ file, node }]);
+    return this.contracts.get(this.keyOf({ file, node })) ?? NO_CONTRACT;
   }
 
-  private configs(): Set<string | undefined> {
-    return new Set(this.files.map((file) => ts.findConfigFile(path.dirname(path.join(this.root, file)), ts.sys.fileExists)));
-  }
-
-  private collect(): Map<string, Contract> {
-    const combined = new Map<string, Contract>();
-    for (const config of this.configs()) {
-      for (const [key, contract] of new Project(this.programs.create(config), config).contracts()) {
-        const previous = combined.get(key);
-        combined.set(key, previous ? mergeContracts(previous, contract) : contract);
-      }
+  /** Resolves the contracts of many functions at once, which loads every program at most once. */
+  resolve(functions: FunctionRef[]): void {
+    const searches = new Map<string, ProgramSearch>();
+    for (const ref of functions) {
+      const key = this.keyOf(ref);
+      if (this.requested.has(key)) continue;
+      this.requested.add(key);
+      this.index ??= new ContractIndex(this.root, this.files);
+      const scope = this.index.scopeOf(ref.file, ref.node);
+      if (scope) this.addSearch(searches, scope, key);
     }
-    return combined;
+    // In the order of the keys, programs with similar options follow each other and share more files.
+    for (const key of [...searches.keys()].sort()) this.collect(searches.get(key) as ProgramSearch);
+  }
+
+  /** Throws when the tsconfig.json of one of the files is invalid. */
+  validateConfigs(files = this.files): void {
+    for (const config of new Set(files.map((file) => this.configOf(file)))) this.programs.settings(config);
+  }
+
+  private keyOf({ file, node }: FunctionRef): string {
+    return functionKey(path.join(this.root, file), node);
+  }
+
+  private configOf(file: string): string | undefined {
+    const directory = path.dirname(path.join(this.root, file));
+    if (!this.configs.has(directory)) this.configs.set(directory, ts.findConfigFile(directory, this.dependencies.system.fileExists));
+    return this.configs.get(directory);
+  }
+
+  private addSearch(searches: Map<string, ProgramSearch>, scope: UsageScope, key: string): void {
+    for (const file of scope.files) {
+      const settings = this.programs.settings(this.configOf(file));
+      const search = searches.get(settings.key) ?? { settings, files: new Set(), names: new Set(), functions: new Set() };
+      searches.set(settings.key, search);
+      search.files.add(path.join(this.root, file));
+      if (!search.functions.has(key)) for (const name of scope.names) search.names.add(name);
+      search.functions.add(key);
+    }
+  }
+
+  private collect(search: ProgramSearch): void {
+    for (const [key, contract] of new ProjectUsages(this.programs.create(search.settings), search).contracts()) {
+      const previous = this.contracts.get(key);
+      this.contracts.set(key, previous ? mergeContracts(previous, contract) : contract);
+    }
   }
 }
