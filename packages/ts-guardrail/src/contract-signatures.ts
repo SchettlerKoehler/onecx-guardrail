@@ -97,7 +97,7 @@ export class ContractResolver {
   }
 
   resolve(usages: readonly Usage[]): Contract {
-    if (usages.length === 0 || usages.includes('direct')) {
+    if (usages.includes('direct')) {
       return { required: 0, booleanParameters: new Set(), unresolved: false };
     }
     let required = Infinity;

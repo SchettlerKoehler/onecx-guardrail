@@ -20,8 +20,8 @@ function initializer(declaration: ts.Declaration): ts.Expression | undefined {
   return undefined;
 }
 
-function functionKey(node: FunctionNode): string {
-  return `${path.resolve(node.getSourceFile().fileName)}:${node.pos}`;
+function functionKey(fileName: string, node: FunctionNode): string {
+  return `${path.resolve(fileName)}:${node.pos}`;
 }
 
 class Project {
@@ -126,12 +126,9 @@ class Project {
     ts.forEachChild(node, (child) => this.visit(child));
   }
 
-  contract(node: FunctionNode): Contract {
-    return this.resolver.resolve(this.usages.get(node) ?? []);
-  }
-
   contracts(): Array<[string, Contract]> {
-    return [...this.usages.keys()].map((node) => [functionKey(node), this.contract(node)]);
+    return [...this.usages].map(([node, usages]) =>
+      [functionKey(node.getSourceFile().fileName, node), this.resolver.resolve(usages)]);
   }
 }
 
@@ -143,9 +140,14 @@ function mergeContracts(a: Contract, b: Contract): Contract {
   };
 }
 
-/** Reuses each tsconfig's program, including source files outside the inspected set. */
+const NO_CONTRACT: Contract = { required: 0, booleanParameters: new Set(), unresolved: false };
+
+/**
+ * Contracts of all functions passed as callbacks, including usages outside the inspected set.
+ * A program with its dependencies takes hundreds of megabytes, so only one tsconfig's program is
+ * alive at a time and nothing kept here may refer to its nodes, types or symbols.
+ */
 export class CallbackContracts {
-  private readonly projects = new Map<string, { program: ts.Program; project: Project }>();
   private readonly programs: ContractProgram;
   private combined: Map<string, Contract> | undefined;
 
@@ -153,37 +155,28 @@ export class CallbackContracts {
     this.programs = new ContractProgram(root, files, dependenciesRoot);
   }
 
-  private projectFor(file: string): { program: ts.Program; project: Project } {
-    const config = ts.findConfigFile(path.dirname(path.join(this.root, file)), ts.sys.fileExists);
-    const key = config ?? '';
-    const existing = this.projects.get(key);
-    if (existing) return existing;
-    const program = this.programs.create(config);
-    const result = { program, project: new Project(program, config) };
-    this.projects.set(key, result);
-    return result;
-  }
-
-  sourceFile(file: string): ts.SourceFile | undefined {
-    return this.projectFor(file).program.getSourceFile(path.join(this.root, file));
+  /** Resolves all contracts, so that an invalid tsconfig.json is reported for every analysed file. */
+  load(): Map<string, Contract> {
+    this.combined ??= this.collect();
+    return this.combined;
   }
 
   contract(file: string, node: FunctionNode): Contract {
-    const result = this.projectFor(file).project.contract(node);
-    return this.allContracts().get(functionKey(node)) ?? result;
+    return this.load().get(functionKey(path.join(this.root, file), node)) ?? NO_CONTRACT;
   }
 
-  private allContracts(): Map<string, Contract> {
-    if (!this.combined) {
-      for (const file of this.files) this.projectFor(file);
-      this.combined = new Map();
-      for (const { project } of this.projects.values()) {
-        for (const [key, contract] of project.contracts()) {
-          const previous = this.combined.get(key);
-          this.combined.set(key, previous ? mergeContracts(previous, contract) : contract);
-        }
+  private configs(): Set<string | undefined> {
+    return new Set(this.files.map((file) => ts.findConfigFile(path.dirname(path.join(this.root, file)), ts.sys.fileExists)));
+  }
+
+  private collect(): Map<string, Contract> {
+    const combined = new Map<string, Contract>();
+    for (const config of this.configs()) {
+      for (const [key, contract] of new Project(this.programs.create(config), config).contracts()) {
+        const previous = combined.get(key);
+        combined.set(key, previous ? mergeContracts(previous, contract) : contract);
       }
     }
-    return this.combined;
+    return combined;
   }
 }

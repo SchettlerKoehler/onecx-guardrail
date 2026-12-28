@@ -75,7 +75,9 @@ function functionMetrics(found: FoundFunction, ctx: FunctionContext): Metric[] {
 }
 
 export function analyzeSource(input: AnalyzeInput): Metric[] {
-  const sf = input.contracts?.sourceFile(input.file) ?? ts.createSourceFile(input.file, input.text, ts.ScriptTarget.Latest, true);
+  input.contracts?.load();
+  // TypeScript programs drop the byte order mark; callback contracts are looked up by position.
+  const sf = ts.createSourceFile(input.file, input.text.replace(/^\uFEFF/, ''), ts.ScriptTarget.Latest, true);
   const functions = collectFunctions(sf);
   const linted = lintSource({ file: input.file, text: input.text, sf, functions });
   const t = input.config.thresholds;
