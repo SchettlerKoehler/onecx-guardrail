@@ -8,7 +8,7 @@
 
 ### Fixed
 
-- Out-of-memory crash in a checkout with `node_modules` and several `tsconfig.json` files. Every project loaded the files of the whole repository, and all projects stayed in memory. Now each project loads only its own files and what they import, and is released before the next one.
+- Out-of-memory crash in a checkout with `node_modules` and several `tsconfig.json` files. All projects stayed in memory, once for the working tree and once for `HEAD`. Now each project is released before the next one is loaded.
 
 ## 0.0.6
 

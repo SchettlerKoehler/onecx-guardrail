@@ -55,8 +55,32 @@ test('external contracts are found in a file that starts with a byte order mark'
   const repo = createRepo();
   write(repo, 'node_modules/external/index.d.ts', 'export declare function external(cb: (a: number, b: number, c: string, d: number) => unknown): void;\n');
   write(repo, '.gitignore', 'node_modules/\n');
-  write(repo, 'a.ts', `﻿${callbackSource('a')}`);
+  write(repo, 'a.ts', `\uFEFF${callbackSource('a')}`);
 
   const run = runCli(repo, ['--strict']);
   assert.equal(run.status, 0, run.stderr);
+});
+
+test('a declaration that another project brings in still resolves a callback contract', () => {
+  const repo = createRepo();
+  write(repo, '.gitignore', 'node_modules/\n');
+  write(repo, 'node_modules/setup/index.d.ts',
+    'export {};\ndeclare global { function hook(cb: (a: number, b: number, c: string, d: number) => unknown): void; }\n');
+  write(repo, 'apps/one/tsconfig.json', '{}');
+  write(repo, 'apps/one/a.ts', 'hook((a: number, b: number, c: string, d: number) => a);\n');
+  write(repo, 'apps/two/tsconfig.json', '{}');
+  write(repo, 'apps/two/setup.ts', `import 'setup';\n`);
+
+  const run = runCli(repo, ['--strict']);
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test('an invalid tsconfig is an error even when no function is inspected', () => {
+  const repo = createRepo();
+  write(repo, 'tsconfig.json', JSON.stringify({ extends: './missing.json' }));
+  write(repo, 'a.ts', 'export const x = 1;\n');
+
+  const run = runCli(repo, ['--strict']);
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /missing\.json/);
 });

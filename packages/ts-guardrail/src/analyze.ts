@@ -75,6 +75,7 @@ function functionMetrics(found: FoundFunction, ctx: FunctionContext): Metric[] {
 }
 
 export function analyzeSource(input: AnalyzeInput): Metric[] {
+  input.contracts?.load();
   // TypeScript programs drop the byte order mark; callback contracts are looked up by position.
   const sf = ts.createSourceFile(input.file, input.text.replace(/^\uFEFF/, ''), ts.ScriptTarget.Latest, true);
   const functions = collectFunctions(sf);

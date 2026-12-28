@@ -1,4 +1,3 @@
-import * as path from 'node:path';
 import * as ts from 'typescript';
 
 export type Invocation = ts.CallExpression | ts.NewExpression;
@@ -73,15 +72,13 @@ export class ContractResolver {
   private readonly checker: ts.TypeChecker;
   private readonly parameters: SignatureParameters;
 
-  constructor(private readonly program: ts.Program, private readonly localFiles: ReadonlySet<string>) {
+  constructor(private readonly program: ts.Program) {
     this.checker = program.getTypeChecker();
     this.parameters = new SignatureParameters(this.checker);
   }
 
   private external(declaration: ts.SignatureDeclaration): boolean {
     const sf = declaration.getSourceFile();
-    // A workspace package imported through a node_modules symlink is still code of this repository.
-    if (this.localFiles.has(path.resolve(sf.fileName))) return false;
     return this.program.isSourceFileFromExternalLibrary(sf) || this.program.isSourceFileDefaultLibrary(sf);
   }
 
@@ -100,7 +97,7 @@ export class ContractResolver {
   }
 
   resolve(usages: readonly Usage[]): Contract {
-    if (usages.length === 0 || usages.includes('direct')) {
+    if (usages.includes('direct')) {
       return { required: 0, booleanParameters: new Set(), unresolved: false };
     }
     let required = Infinity;
