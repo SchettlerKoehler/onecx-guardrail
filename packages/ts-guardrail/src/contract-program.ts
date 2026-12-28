@@ -1,8 +1,14 @@
 import * as path from 'node:path';
 import * as ts from 'typescript';
 
+/** Files whose nearest tsconfig.json is `config`, relative to the root. */
+export interface ProjectFiles {
+  config: string | undefined;
+  files: string[];
+}
+
 export class ContractProgram {
-  constructor(private readonly root: string, private readonly files: string[], private readonly dependenciesRoot: string) {}
+  constructor(private readonly root: string, private readonly dependenciesRoot: string) {}
 
   private remap(fileName: string): string {
     const relative = path.relative(this.root, fileName);
@@ -20,8 +26,8 @@ export class ContractProgram {
     };
   }
 
-  private settings(config: string | undefined): { options: ts.CompilerOptions; names: string[] } {
-    const names = this.files.map((name) => path.join(this.root, name));
+  private settings({ config, files }: ProjectFiles): { options: ts.CompilerOptions; names: string[] } {
+    const names = files.map((name) => path.join(this.root, name));
     if (!config) return { names, options: { target: ts.ScriptTarget.Latest, moduleResolution: ts.ModuleResolutionKind.Node10 } };
     const host = this.configHost();
     const read = ts.readConfigFile(config, host.readFile);
@@ -46,8 +52,9 @@ export class ContractProgram {
     return host;
   }
 
-  create(config: string | undefined): ts.Program {
-    const { names, options } = this.settings(config);
+  /** The files of other projects are only loaded when this project includes or imports them. */
+  create(project: ProjectFiles): ts.Program {
+    const { names, options } = this.settings(project);
     return ts.createProgram(names, options, this.compilerHost(options));
   }
 }

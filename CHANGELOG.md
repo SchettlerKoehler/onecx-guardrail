@@ -6,6 +6,10 @@
 
 - README: the `npx github:onecx/onecx-guardrail#v<version>` route. It fails with `Cannot find module`, because the install leaves out the built code. Use the npm package.
 
+### Fixed
+
+- Out-of-memory crash in a checkout with `node_modules` and several `tsconfig.json` files. Every project loaded the files of the whole repository, and all projects stayed in memory. Now each project loads only its own files and what they import, and is released before the next one.
+
 ## 0.0.6
 
 ### Fixed
