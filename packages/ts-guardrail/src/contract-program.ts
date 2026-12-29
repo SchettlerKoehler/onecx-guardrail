@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as ts from 'typescript';
-import { cachedSystem } from './cached-system';
+import { cachedSystem, FileSystem } from './cached-system';
 import { programKey } from './program-key';
 import { SharedFiles } from './shared-files';
 
@@ -24,13 +24,15 @@ export class ContractProgram {
 
   constructor(private readonly root: string, private readonly files: string[], private readonly dependencies: Dependencies) {}
 
+  /** HEAD has no installed dependencies, it uses those of the working tree. */
   private remap(fileName: string): string {
     const relative = path.relative(this.root, fileName);
-    return this.root !== this.dependencies.root && relative.split(path.sep).includes('node_modules')
+    const parts = relative.split(path.sep);
+    return this.root !== this.dependencies.root && parts[0] !== '..' && parts.includes('node_modules')
       ? path.join(this.dependencies.root, relative) : fileName;
   }
 
-  private configHost(): ts.ParseConfigHost {
+  private configHost(): FileSystem {
     const { system } = this.dependencies;
     return {
       ...system,
@@ -52,7 +54,7 @@ export class ContractProgram {
     const { names, options } = this.readConfig(config);
     const own = new Set(this.files.map((name) => path.join(this.root, name)));
     const others = names.filter((name) => !own.has(name)).sort();
-    return { names, options, key: `${programKey(config, options, this.dependencies.system)}${others.join('|')}` };
+    return { names, options, key: `${programKey(config, options, this.configHost())}${others.join('|')}` };
   }
 
   private readConfig(config: string | undefined): Omit<Settings, 'key'> {

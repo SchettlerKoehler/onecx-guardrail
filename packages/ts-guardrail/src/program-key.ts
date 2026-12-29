@@ -16,10 +16,16 @@ function mapsOutput(config: string, system: FileSystem): boolean {
   return /"(?:exports|imports)"\s*:/.test((manifest && system.readFile(manifest)) ?? '');
 }
 
+/** The declarations that a program includes without an import; the same `types` can be other packages elsewhere. */
+function globalTypes(config: string | undefined, options: ts.CompilerOptions, system: FileSystem): string[] {
+  const container = path.join(config ? path.dirname(config) : system.getCurrentDirectory(), '__inferred type names__.ts');
+  return ts.getAutomaticTypeDirectiveNames(options, system).map((name) =>
+    ts.resolveTypeReferenceDirective(name, container, options, system).resolvedTypeReferenceDirective?.resolvedFileName ?? name);
+}
+
 /** Projects with the same root files and the same key have the same types, so one program serves all of them. */
 export function programKey(config: string | undefined, options: ts.CompilerOptions, system: FileSystem): string {
   const ignored = config && mapsOutput(config, system) ? WITHOUT_EFFECT : new Set([...WITHOUT_EFFECT, ...OUTPUT_LAYOUT]);
   const relevant = Object.entries(options).filter(([name]) => !ignored.has(name)).sort(([a], [b]) => a.localeCompare(b));
-  const typeRoots = ts.getEffectiveTypeRoots(options, system)?.filter((directory) => system.directoryExists(directory));
-  return JSON.stringify([relevant, typeRoots]);
+  return JSON.stringify([relevant, globalTypes(config, options, system)]);
 }

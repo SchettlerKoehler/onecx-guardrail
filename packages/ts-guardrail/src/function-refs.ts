@@ -6,7 +6,7 @@ import { ModuleReader } from './modules';
 
 /** Parses like a TypeScript program, which drops the byte order mark: contracts are looked up by position. */
 export function parse(file: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(file, text.replace(/^﻿/, ''), ts.ScriptTarget.Latest, true);
+  return ts.createSourceFile(file, text.replace(/^\uFEFF/, ''), ts.ScriptTarget.Latest, true);
 }
 
 /** Whether the function violates a signature rule unless a callback contract exempts it. */

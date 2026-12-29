@@ -2,22 +2,22 @@ import * as path from 'node:path';
 import * as ts from 'typescript';
 
 /**
- * The places a value can be stored in, as strings. A binding is only visible in its file; exports and
- * properties are matched by name in the whole repository, whatever they belong to.
+ * The places a value can be stored in, as strings. A binding is only visible in its file. Members are
+ * exports and properties: both can be read with `a.name`, and `export =` turns properties into exports.
+ * They are matched by name in the whole repository, whatever they belong to.
  */
 export const DEFAULT = 'default';
-const ANY_PACKAGE = 'default:package';
+/** A place that the syntax does not tell, such as a computed property. */
+export const UNKNOWN = 'unknown:';
+/** The default export of a module that is not imported by the path of a known file. */
+const ANY_MODULE = 'module:';
 
 export function binding(file: string, name: string): string {
   return `binding:${file}:${name}`;
 }
 
-export function property(name: string): string {
-  return `property:${name}`;
-}
-
-export function exported(name: string): string {
-  return `export:${name}`;
+export function member(name: string): string {
+  return `member:${name}`;
 }
 
 /** The bare name in a place; a default export has none, it is always bound to a name first. */
@@ -25,28 +25,38 @@ export function nameIn(place: string): string {
   return place.slice(place.lastIndexOf(':') + 1);
 }
 
-function defaultOf(module: string): string {
-  return `default:./${module.replace(/\.[cm]?[jt]sx?$/, '')}`;
+function moduleOf(file: string): string {
+  return `${ANY_MODULE}${file.replace(/\.[cm]?[jt]sx?$/, '')}`;
 }
 
 /** Places of what a file exports under a name; importers name the default export by the module. */
 export function exportPlaces(file: string, name: string): string[] {
-  if (name !== DEFAULT) return [exported(name)];
-  return [exported(name), ANY_PACKAGE, defaultOf(file), defaultOf(file.replace(/\/?index\.[^/]*$/, ''))];
+  return name === DEFAULT ? [member(name), ANY_MODULE, moduleOf(file)] : [member(name)];
 }
 
-/** Place of what another module exports under a name; a path alias can lead to any file. */
-export function importedPlace(file: string, specifier: string, name: string): string {
-  if (name !== DEFAULT) return exported(name);
-  if (!/^\.\.?(?:\/|$)/.test(specifier)) return ANY_PACKAGE;
-  return defaultOf(path.posix.join(path.posix.dirname(file), specifier).replace(/^\.$|\/$/, ''));
+/** Finds the places that imports refer to. */
+export class Modules {
+  private readonly known: ReadonlySet<string>;
+
+  constructor(files: string[]) {
+    this.known = new Set(files.map(moduleOf));
+  }
+
+  /**
+   * Place of what another module exports under a name. Aliases, packages, directories and `rootDirs`
+   * can lead to any file, so only a path that is exactly a known file identifies the module.
+   */
+  imported(file: string, specifier: string, name: string): string {
+    if (name !== DEFAULT) return member(name);
+    const module = moduleOf(path.posix.join(path.posix.dirname(file), specifier));
+    return /^\.\.?\//.test(specifier) && this.known.has(module) ? module : ANY_MODULE;
+  }
 }
 
 export function literalText(node: ts.Node | undefined): string | undefined {
   return node && (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) ? node.text : undefined;
 }
 
-/** Whether top-level declarations of the file are visible in other files without an import. */
-export function isScript(sf: ts.SourceFile): boolean {
-  return !ts.isExternalModule(sf) && !/\b(?:require\s*\(|exports\b)/.test(sf.text);
+export function isJavaScript(file: string): boolean {
+  return /\.[cm]?jsx?$/.test(file);
 }

@@ -3,6 +3,7 @@ import * as ts from 'typescript';
 import { ContractIndex, UsageScope } from './contract-index';
 import { ContractProgram, Dependencies, Settings } from './contract-program';
 import { Contract } from './contract-signatures';
+import { isLanguageFile } from './files';
 import { FunctionNode } from './functions';
 import { functionKey, ProjectUsages } from './project-usages';
 
@@ -15,8 +16,10 @@ export interface FunctionRef {
 /** The usages to look at in one program, collected from all requested functions. */
 interface ProgramSearch {
   settings: Settings;
-  files: Set<string>;
-  names: Set<string>;
+  /** By tsconfig.json: a contract is resolved from the usages of one project, then merged. */
+  files: Map<string | undefined, Set<string>>;
+  /** Undefined when any name can lead to a requested function. */
+  names: Set<string> | undefined;
   functions: Set<string>;
 }
 
@@ -59,17 +62,16 @@ export class CallbackContracts {
       const key = this.keyOf(ref);
       if (this.requested.has(key)) continue;
       this.requested.add(key);
-      this.index ??= new ContractIndex(this.root, this.files);
-      const scope = this.index.scopeOf(ref.file, ref.node);
+      const scope = this.scopeOf(ref);
       if (scope) this.addSearch(searches, scope, key);
     }
     // In the order of the keys, programs with similar options follow each other and share more files.
     for (const key of [...searches.keys()].sort()) this.collect(searches.get(key) as ProgramSearch);
   }
 
-  /** Throws when the tsconfig.json of one of the files is invalid. */
-  validateConfigs(files = this.files): void {
-    for (const config of new Set(files.map((file) => this.configOf(file)))) this.programs.settings(config);
+  /** Throws when a tsconfig.json is invalid. */
+  validateConfigs(): void {
+    for (const file of this.files) this.programs.settings(this.configOf(file));
   }
 
   private keyOf({ file, node }: FunctionRef): string {
@@ -82,21 +84,46 @@ export class CallbackContracts {
     return this.configs.get(directory);
   }
 
+  /** Sources of the projects that git does not list, such as generated code or files outside of the root. */
+  private otherSources(): string[] {
+    const known = new Set(this.files);
+    const configs = new Set(this.files.map((file) => this.configOf(file)));
+    const listed = [...configs].flatMap((config) => this.programs.settings(config).names.map((name) => ({ config, file: path.relative(this.root, name) })));
+    return [...new Set(listed.filter(({ config, file }) => !known.has(file) && isLanguageFile(file) && this.configOf(file) === config).map(({ file }) => file))];
+  }
+
+  private scopeOf({ file, node }: FunctionRef): UsageScope | undefined {
+    this.index ??= new ContractIndex(this.root, [...this.files, ...this.otherSources()]);
+    return this.index.scopeOf(file, node);
+  }
+
+  private searchFor(searches: Map<string, ProgramSearch>, settings: Settings): ProgramSearch {
+    const known = searches.get(settings.key);
+    if (known) return known;
+    const search: ProgramSearch = { settings, files: new Map(), names: new Set(), functions: new Set() };
+    searches.set(settings.key, search);
+    return search;
+  }
+
   private addSearch(searches: Map<string, ProgramSearch>, scope: UsageScope, key: string): void {
-    for (const file of scope.files) {
-      const settings = this.programs.settings(this.configOf(file));
-      const search = searches.get(settings.key) ?? { settings, files: new Set(), names: new Set(), functions: new Set() };
-      searches.set(settings.key, search);
-      search.files.add(path.join(this.root, file));
-      if (!search.functions.has(key)) for (const name of scope.names) search.names.add(name);
+    for (const config of new Set([...scope.files].map((file) => this.configOf(file)))) {
+      const search = this.searchFor(searches, this.programs.settings(config));
+      const files = search.files.get(config) ?? new Set();
+      search.files.set(config, files);
+      for (const file of scope.files) if (this.configOf(file) === config) files.add(path.join(this.root, file));
+      if (!scope.names) search.names = undefined;
+      for (const name of scope.names ?? []) search.names?.add(name);
       search.functions.add(key);
     }
   }
 
-  private collect(search: ProgramSearch): void {
-    for (const [key, contract] of new ProjectUsages(this.programs.create(search.settings), search).contracts()) {
-      const previous = this.contracts.get(key);
-      this.contracts.set(key, previous ? mergeContracts(previous, contract) : contract);
+  private collect({ settings, files, names, functions }: ProgramSearch): void {
+    const program = this.programs.create(settings);
+    for (const own of files.values()) {
+      for (const [key, contract] of new ProjectUsages(program, { files: own, names, functions }).contracts()) {
+        const previous = this.contracts.get(key);
+        this.contracts.set(key, previous ? mergeContracts(previous, contract) : contract);
+      }
     }
   }
 }

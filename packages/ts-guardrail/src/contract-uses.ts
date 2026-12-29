@@ -1,6 +1,6 @@
 import * as ts from 'typescript';
 import { FunctionNode } from './functions';
-import { binding, DEFAULT, exportPlaces, literalText, property } from './value-names';
+import { binding, DEFAULT, exportPlaces, isJavaScript, literalText, member, UNKNOWN } from './value-names';
 
 /** What the syntax around an expression does with its value, as far as callback contracts care. */
 export interface Uses {
@@ -10,8 +10,6 @@ export interface Uses {
   called: boolean;
   /** Where the value is stored. */
   places: string[];
-  /** Constants that hold the name of the property it is stored in: `{ [KEY]: f }`. */
-  keys: string[];
 }
 
 function outermost(node: ts.Node): ts.Node {
@@ -27,16 +25,9 @@ function hasModifier(node: ts.Node, kind: ts.SyntaxKind): boolean {
   return ts.canHaveModifiers(node) && (ts.getModifiers(node) ?? []).some((modifier) => modifier.kind === kind);
 }
 
-/** The constant (variable, property, enum member or literal type) that a string literal is the value of, as [name, value]. */
-export function constantOf(literal: ts.StringLiteralLike): [string, string] | undefined {
-  const holder = ts.isLiteralTypeNode(literal.parent) ? literal.parent.parent : outermost(literal).parent;
-  const { name } = holder as ts.Node & { name?: ts.Node };
-  return name && name !== literal && (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) ? [name.text, literal.text] : undefined;
-}
-
 /** Follows one value through the syntax around it. */
 class Follower {
-  readonly uses: Uses = { passed: false, called: false, places: [], keys: [] };
+  readonly uses: Uses = { passed: false, called: false, places: [] };
 
   constructor(private readonly file: string) {}
 
@@ -50,24 +41,20 @@ class Follower {
     if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) this.store(...exportPlaces(this.file, name.text));
   }
 
-  storeInProperty(name: ts.PropertyName): void {
+  storeInMember(name: ts.PropertyName): void {
     const key = ts.isComputedPropertyName(name) ? name.expression : name;
     const text = literalText(key) ?? (key === name && (ts.isIdentifier(key) || ts.isPrivateIdentifier(key)) ? key.text : undefined);
-    if (text !== undefined) this.store(property(text));
-    else if (ts.isIdentifier(key)) this.uses.keys.push(key.text);
-    else if (ts.isPropertyAccessExpression(key)) this.uses.keys.push(key.name.text);
+    if (text !== undefined) this.store(...exportPlaces(this.file, text));
+    else if (!key.getText().startsWith('Symbol.')) this.store(UNKNOWN);
   }
 
   storeInDefaultExport(): void {
     this.store(...exportPlaces(this.file, DEFAULT));
   }
 
-  /** A member of `module.exports = { ... }` or `export = { ... }` can be imported by its name. */
-  member(name: ts.PropertyName, object: ts.Node): void {
-    this.storeInProperty(name);
-    const { parent } = outermost(object);
-    const isExport = ts.isExportAssignment(parent) || (ts.isBinaryExpression(parent) && parent.left.getText() === 'module.exports');
-    if (isExport && ts.isIdentifier(name)) this.store(...exportPlaces(this.file, name.text));
+  /** What happens to an object matters for its members: `external({ run: f })` passes f. */
+  storeInObject(name: ts.PropertyName, object: ts.Node): void {
+    this.storeInMember(name);
     this.follow(object);
   }
 
@@ -79,19 +66,32 @@ class Follower {
     else if (node.name.text === 'bind') this.follow(callee.parent);
   }
 
-  /** CommonJS exports: `module.exports = f` and `exports.name = f`. */
-  private assignment({ left }: ts.BinaryExpression): void {
-    if (!ts.isPropertyAccessExpression(left) || !/^(?:module\.)?exports\b/.test(left.getText())) return;
-    this.store(...exportPlaces(this.file, left.getText() === 'module.exports' ? DEFAULT : left.name.text));
+  /** `module.exports = f`, `exports.name = f` and the like, which only JavaScript has. */
+  private assignment(assigned: ts.BinaryExpression): void {
+    if (!isJavaScript(this.file)) return;
+    const { left } = assigned;
+    if (left.getText() === 'module.exports') this.storeInDefaultExport();
+    else if (ts.isPropertyAccessExpression(left)) this.store(...exportPlaces(this.file, left.name.text));
+    else if (ts.isElementAccessExpression(left)) this.store(...this.elementPlaces(left));
+    this.follow(assigned);
+  }
+
+  private elementPlaces({ argumentExpression }: ts.ElementAccessExpression): string[] {
+    const name = literalText(argumentExpression);
+    return name === undefined ? [UNKNOWN] : exportPlaces(this.file, name);
   }
 
   private storage(parent: ts.Node, node: ts.Node): void {
-    if (ts.isPropertyAssignment(parent) && parent.initializer === node) this.member(parent.name, parent.parent);
-    else if (ts.isPropertyDeclaration(parent) && parent.initializer === node) this.storeInProperty(parent.name);
-    else if (ts.isVariableDeclaration(parent) && parent.initializer === node) this.storeInBinding(parent.name, parent.parent.parent);
-    else if (ts.isExportAssignment(parent)) this.storeInDefaultExport();
-    else if (ts.isBinaryExpression(parent)) this.assignment(parent);
+    if (ts.isExportAssignment(parent)) this.storeInDefaultExport();
     else if (ts.isArrayLiteralExpression(parent)) this.follow(parent);
+    else if (ts.isBinaryExpression(parent) && parent.right === node) this.assignment(parent);
+    else if ((parent as ts.Node & { initializer?: ts.Node }).initializer === node) this.initialization(parent);
+  }
+
+  private initialization(parent: ts.Node): void {
+    if (ts.isPropertyAssignment(parent)) this.storeInObject(parent.name, parent.parent);
+    else if (ts.isPropertyDeclaration(parent)) this.storeInMember(parent.name);
+    else if (ts.isVariableDeclaration(parent)) this.storeInBinding(parent.name, parent.parent.parent);
   }
 
   follow(expression: ts.Node): void {
@@ -110,12 +110,12 @@ export function usesOfName(name: ts.Identifier | ts.PrivateIdentifier, file: str
   const { parent } = name;
   const follower = new Follower(file);
   if (ts.isShorthandPropertyAssignment(parent)) {
-    follower.member(parent.name, parent.parent);
+    follower.storeInObject(parent.name, parent.parent);
     return { place: binding(file, name.text), uses: follower.uses };
   }
   const isMember = ts.isPropertyAccessExpression(parent) && parent.name === name;
   follower.follow(isMember ? parent : name);
-  return { place: isMember ? property(name.text) : binding(file, name.text), uses: follower.uses };
+  return { place: isMember ? member(name.text) : binding(file, name.text), uses: follower.uses };
 }
 
 /** Uses of a function at the place of its definition, including the names it is defined with. */
@@ -125,8 +125,8 @@ export function usesOfDefinition(node: FunctionNode, file: string): Uses {
     if (node.name) follower.storeInBinding(node.name, node);
     if (hasModifier(node, ts.SyntaxKind.DefaultKeyword)) follower.storeInDefaultExport();
   } else if (!ts.isConstructorDeclaration(node) && !ts.isArrowFunction(node)) {
-    if (ts.isObjectLiteralExpression(node.parent)) follower.member(node.name, node.parent);
-    else follower.storeInProperty(node.name);
+    if (ts.isObjectLiteralExpression(node.parent)) follower.storeInObject(node.name, node.parent);
+    else follower.storeInMember(node.name);
   }
   if (ts.isFunctionExpression(node) || ts.isArrowFunction(node)) follower.follow(node);
   return follower.uses;

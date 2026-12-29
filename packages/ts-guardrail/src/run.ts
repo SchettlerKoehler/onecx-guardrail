@@ -40,16 +40,9 @@ function chooseBefore(options: RunOptions, workspace: Workspace): BeforeSource {
   return hasHead(workspace.root) ? new HeadBefore(workspace) : new HardBefore();
 }
 
-/** An invalid tsconfig.json is an error, also when no contract needs its project. */
-function validateConfigs({ root, contracts, inspected }: Pick<CheckContext, 'root' | 'contracts' | 'inspected'>): void {
-  const read = directoryReader(root);
-  const hasFunctions = inspected.some((file) => functionRefs([file], read, () => true).length > 0);
-  contracts.validateConfigs(hasFunctions ? undefined : inspected);
-}
-
 async function initBaseline(options: RunOptions, workspace: Workspace): Promise<RunResult> {
   const { root, config, all } = workspace;
-  validateConfigs({ ...workspace, inspected: all });
+  if (all.length > 0) workspace.contracts.validateConfigs();
   workspace.contracts.resolve(functionRefs(all, directoryReader(root), () => true));
   const metrics = all.flatMap((file) => analyzeFile({ ...workspace, contractScope: 'all' }, file));
   const cycles = (await cyclesOf({ root, files: all, config })).map(cycleKey);
@@ -60,7 +53,8 @@ async function initBaseline(options: RunOptions, workspace: Workspace): Promise<
 }
 
 async function check(ctx: CheckContext): Promise<RunResult> {
-  validateConfigs(ctx);
+  // An invalid tsconfig.json is an error, also when no contract needs its project.
+  if (ctx.inspected.length > 0) ctx.contracts.validateConfigs();
   if (ctx.before.isIdentical()) return { violations: [], filesChecked: ctx.inspected.length };
   const violations = [...(await structuralViolations(ctx)), ...suppressionViolations(ctx)];
   return { violations, filesChecked: ctx.inspected.length };

@@ -28,8 +28,8 @@ export function functionKey(fileName: string, node: FunctionNode): string {
 export interface Search {
   /** Absolute paths. */
   files: ReadonlySet<string>;
-  /** Names that can lead to a requested function. */
-  names: ReadonlySet<string>;
+  /** Names that can lead to a requested function; undefined for any name. */
+  names?: ReadonlySet<string>;
   /** Keys of the requested functions. */
   functions: ReadonlySet<string>;
 }
@@ -50,6 +50,7 @@ export class ProjectUsages {
   }
 
   private isRelevant(node: ts.Expression): boolean {
+    if (!this.search.names) return true;
     const name = ts.isPropertyAccessExpression(node) ? node.name : node;
     return (ts.isIdentifier(name) || ts.isPrivateIdentifier(name)) && this.search.names.has(name.text);
   }

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commitAll, createRepo, longFunction, runCli, write } from './helpers';
+import { BANNED, commitAll, createRepo, git, longFunction, runCli, write } from './helpers';
 
 const HANDLER = 'export function handler(a: number, b: number, c: string, d: number) { return a; }\n';
 
-function externalRepo(): string {
-  const repo = createRepo();
+function externalRepo(directory = ''): string {
+  const repo = createRepo(directory);
   write(repo, '.gitignore', 'node_modules/\n');
   write(repo, 'node_modules/external/index.d.ts',
     'export declare function external(callback: (a: number, b: number, c: string, d: number) => unknown): void;\n');
@@ -52,4 +52,35 @@ test('an untracked file is checked in a tree without other changes', () => {
   const repo = createRepo();
   write(repo, 'new.ts', longFunction('added', 200));
   assert.equal(runCli(repo, []).status, 1);
+});
+
+test('a staged change is checked when the working tree is back to HEAD', () => {
+  const repo = createRepo();
+  write(repo, 'a.ts', 'export const x = 1;\n');
+  commitAll(repo);
+  write(repo, 'a.ts', `// ${BANNED.eslint}\nexport const x = 1;\n`);
+  git(repo, 'add', '-A');
+  write(repo, 'a.ts', 'export const x = 1;\n');
+  assert.match(runCli(repo, ['--staged']).stderr, /FORBIDDEN_SUPPRESSION/);
+});
+
+test('HEAD uses the installed dependencies wherever the repository is', () => {
+  const repo = externalRepo('deep/er/repo');
+  write(repo, 'a.ts', HANDLER);
+  write(repo, 'b.ts', `import { external } from 'external';\nimport { handler } from './a';\nexternal(handler);\n`);
+  commitAll(repo);
+  write(repo, 'c.ts', `import { handler } from './a';\nhandler(1, 2, '', 3);\n`);
+  assert.match(runCli(repo, []).stderr, /handler[\s\S]*0 -> 4/);
+});
+
+test('only the function that got worse is reported among functions of the same name', () => {
+  const repo = createRepo();
+  const wide = '(a: number, b: number, c: number, d: number) => a';
+  const source = (second: string): string => `const api = (value: unknown) => value;\napi(${wide});\napi(${second});\n`;
+  write(repo, 'a.ts', source('() => 1'));
+  commitAll(repo);
+  write(repo, 'a.ts', source(wide));
+  const { stderr } = runCli(repo, []);
+  assert.match(stderr, /api#3/);
+  assert.equal(stderr.match(/VIOLATION:/g)?.length, 1);
 });

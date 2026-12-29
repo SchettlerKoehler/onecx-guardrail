@@ -4,12 +4,14 @@
 
 ### Changed
 
-- TypeScript: runs are several times faster, with and without `--staged`, with the same results.
+- TypeScript: runs are several times faster, with and without `--staged`.
   - A tree without changes against `HEAD` is not analyzed at all.
   - Files that are the same as in `HEAD` are only analyzed when other files can change their result (fan-out, callback contracts).
   - The type checker only looks at the usages of functions that exceed a signature limit, and projects with equal compiler options share one program.
   - Cycles and clones are checked in parallel to the metrics.
-- TypeScript: usages in git-ignored source files no longer decide a callback contract.
+  - Compiled dependencies are cached in `dist/compile-cache` of the installed package, if it is writable.
+- TypeScript: usages in source files that neither git nor a `tsconfig.json` lists no longer decide a callback contract.
+- TypeScript: an invalid `tsconfig.json` that only exists in `HEAD` is an error only when the comparison with `HEAD` needs it.
 
 ### Removed
 
@@ -18,6 +20,7 @@
 ### Fixed
 
 - Out-of-memory crash in a checkout with `node_modules` and several `tsconfig.json` files. All projects stayed in memory, once for the working tree and once for `HEAD`. Now each project is released before the next one is loaded.
+- TypeScript: callback contracts of external packages were not found in `HEAD`, unless the repository was as many directories deep as the temp directory. The previous value of a function was too high then, so a violation could be missed.
 
 ## 0.0.6
 

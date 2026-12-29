@@ -85,7 +85,7 @@ test('an invalid tsconfig is an error even when no function is inspected', () =>
   assert.match(run.stderr, /missing\.json/);
 });
 
-test('an invalid tsconfig of another project matters only when functions are inspected', () => {
+test('an invalid tsconfig of another project is an error too', () => {
   const repo = createRepo();
   write(repo, 'libs/one/tsconfig.json', '{');
   write(repo, 'libs/one/a.ts', 'export const x = 1;\n');
@@ -94,9 +94,51 @@ test('an invalid tsconfig of another project matters only when functions are ins
   commitAll(repo);
   write(repo, 'libs/two/b.ts', 'export const y = 2;\n');
   git(repo, 'add', '-A');
-  assert.equal(runCli(repo, ['--staged']).status, 0);
-
-  write(repo, 'libs/two/b.ts', 'export const y = () => 2;\n');
-  git(repo, 'add', '-A');
   assert.equal(runCli(repo, ['--staged']).status, 2);
+});
+
+const HANDLER = 'export function handler(a: number, b: number, c: string, d: number) { return a; }\n';
+
+test('projects with equal options keep their own verdict on a callback', () => {
+  const repo = createRepo();
+  for (const lib of ['one', 'two']) write(repo, `libs/${lib}/tsconfig.json`, '{}');
+  write(repo, 'libs/one/a.ts', HANDLER);
+  write(repo, 'libs/one/call.ts', `import { handler } from './a';\nhandler(1, 2, '', 3);\n`);
+  write(repo, 'libs/two/use.ts', `import { handler } from '../one/a';\ndeclare const api: any;\napi(handler);\n`);
+
+  const { stderr } = runCli(repo, ['--strict']);
+  assert.match(stderr, /TOO_MANY_PARAMETERS/);
+  assert.match(stderr, /CALLBACK_CONTRACT_UNRESOLVED/);
+});
+
+test('projects with equal options but other global types do not share them', () => {
+  const repo = createRepo();
+  write(repo, '.gitignore', 'node_modules/\n');
+  const slots = { one: '(a: number, b: number, c: string, d: number) => unknown', two: '() => unknown' };
+  for (const [lib, slot] of Object.entries(slots)) {
+    write(repo, `libs/${lib}/tsconfig.json`, JSON.stringify({ compilerOptions: { types: ['hooks'] } }));
+    write(repo, `libs/${lib}/node_modules/hooks/index.d.ts`, `declare function hook(callback: ${slot}): void;\n`);
+    write(repo, `libs/${lib}/a.ts`, `${HANDLER}hook(handler);\n`);
+  }
+
+  const { stderr } = runCli(repo, ['--strict']);
+  assert.match(stderr, /TOO_MANY_PARAMETERS[\s\S]*libs\/two\/a\.ts/);
+  assert.doesNotMatch(stderr, /libs\/one\/a\.ts/);
+});
+
+test('a direct call in a project file outside of --root or ignored by git counts', () => {
+  const repo = createRepo();
+  write(repo, '.gitignore', 'node_modules/\ngenerated/\n');
+  write(repo, 'node_modules/external/index.d.ts',
+    'export declare function external(cb: (a: number, b: number, c: string, d: number) => unknown): void;\n');
+  write(repo, 'tsconfig.json', '{}');
+  write(repo, 'sub/a.ts', HANDLER);
+  write(repo, 'sub/use.ts', `import { external } from 'external';\nimport { handler } from './a';\nexternal(handler);\n`);
+  assert.equal(runCli(repo, ['--strict', '--root', 'sub']).status, 0);
+
+  write(repo, 'shared/call.ts', `import { handler } from '../sub/a';\nhandler(1, 2, '', 3);\n`);
+  assert.equal(runCli(repo, ['--strict', '--root', 'sub']).status, 1);
+
+  fs.renameSync(path.join(repo, 'shared'), path.join(repo, 'generated'));
+  assert.equal(runCli(repo, ['--strict']).status, 1);
 });

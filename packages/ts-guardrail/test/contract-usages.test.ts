@@ -45,6 +45,18 @@ const EXTERNAL_USES: Record<string, Record<string, string>> = {
     'b.ts': `import { external } from 'external';\nimport { handler } from './a';\nconst group = { other: handler };\nexternal(group.other);\n`,
   },
   'a member of an options object': { 'b.ts': `import { options } from 'external';\nimport { handler } from './a';\noptions({ run: handler });\n` },
+  'an import alias of a namespace member': {
+    'b.ts': `import { external } from 'external';\nimport * as all from './a';\nimport other = all.handler;\nexternal(other);\n`,
+  },
+  'an exported import alias': {
+    'barrel.ts': `import * as all from './a';\nexport import other = all.handler;\n`,
+    'b.ts': `import { external } from 'external';\nimport { other } from './barrel';\nexternal(other);\n`,
+  },
+  'a computed property': {
+    'keys.ts': `export const KEY = 'run';\n`,
+    'b.ts': `import { external } from 'external';\nimport { handler } from './a';\nimport { KEY as K } from './keys';\n` +
+      'const group = { [K]: handler };\nexternal(group.run);\n',
+  },
   'parentheses': { 'b.ts': `import { external } from 'external';\nimport { handler } from './a';\nexternal((handler));\n` },
 };
 
@@ -59,6 +71,8 @@ const DIRECT_CALLS: Record<string, string> = {
   'a renamed import': `import { handler as other } from './a';\nother(1, 2, '', 3);\n`,
   'a namespace import': `import * as all from './a';\nall.handler(1, 2, '', 3);\n`,
   'a variable': `import { handler } from './a';\nconst other = handler;\nother(1, 2, '', 3);\n`,
+  'an import alias of a namespace member': `import * as all from './a';\nimport other = all.handler;\nother(1, 2, '', 3);\n`,
+  'a computed property': `import { handler } from './a';\ndeclare const key: 'run';\nconst group = { [key]: handler };\ngroup.run(1, 2, '', 3);\n`,
   'apply': `import { handler } from './a';\nhandler.apply(undefined, [1, 2, '', 3]);\n`,
   'a bound copy': `import { handler } from './a';\nconst bound = handler.bind(undefined);\nbound(1, 2, '', 3);\n`,
 };
@@ -76,14 +90,33 @@ test('an anonymous default export is followed to an external API', () => {
   assert.equal(isExempt({ 'a.ts': `export default function ${SIGNATURE} { return a; }\n`, 'b.ts': use }), true);
 });
 
-test('a CommonJS export is followed to an external API', () => {
-  const use = `const { external } = require('external');\nconst { handler } = require('./a');\nexternal(handler);\n`;
-  assert.equal(isExempt({ 'a.js': 'function handler(a, b, c, d) { return a; }\nmodule.exports = { handler };\n', 'b.js': use }), true);
+const COMMONJS_EXPORTS: Record<string, string> = {
+  'an object': 'module.exports = { handler };',
+  'an object with a quoted name': `module.exports = { 'handler': handler };`,
+  'an object in a variable': 'const api = { handler: handler };\nmodule.exports = api;',
+  'an assigned name': 'exports.handler = handler;',
+  'an assigned quoted name': `exports['handler'] = handler;`,
+};
+
+for (const [name, text] of Object.entries(COMMONJS_EXPORTS)) {
+  test(`a CommonJS export through ${name} is followed to an external API`, () => {
+    const use = `const { external } = require('external');\nconst { handler } = require('./a');\nexternal(handler);\n`;
+    assert.equal(isExempt({ 'a.js': `function handler(a, b, c, d) { return a; }\n${text}\n`, 'b.js': use }), true);
+  });
+}
+
+test('a default import that resolves into another root directory is followed to an external API', () => {
+  const use = `import { external } from 'external';\nimport anything from './a';\nexternal(anything);\n`;
+  const config = JSON.stringify({ compilerOptions: { module: 'commonjs', rootDirs: ['one', 'two'] } });
+  assert.equal(isExempt({ 'tsconfig.json': config, 'one/a.ts': `export default function ${SIGNATURE} { return a; }\n`, 'two/b.ts': use }), true);
 });
 
 test('a global function of a script is followed into other files', () => {
+  const script = `// This file exports nothing.\n${HANDLER.replace('export ', '')}`;
   const use = `import { external } from 'external';\nexternal(handler);\n`;
-  assert.equal(isExempt({ 'a.ts': HANDLER.replace('export ', ''), 'b.ts': use }), true);
+  assert.equal(isExempt({ 'a.ts': script, 'b.ts': use }), true);
+  assert.equal(isExempt({ 'a.ts': script, 'b.ts': use, 'c.ts': `handler(1, 2, '', 3);\n` }), false);
+  assert.equal(isExempt({ 'a.ts': script, 'b.ts': use, 'c.ts': `globalThis.handler(1, 2, '', 3);\n` }), false);
 });
 
 test('a class method passed by reference is followed to an external API', () => {
