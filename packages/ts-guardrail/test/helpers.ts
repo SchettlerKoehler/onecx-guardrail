@@ -14,8 +14,9 @@ export function git(cwd: string, ...args: string[]): string {
 }
 
 /** Fresh git repository with one commit (an empty README is not a language file). */
-export function createRepo(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guardrail-test-'));
+export function createRepo(directory = ''): string {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'guardrail-test-')), directory);
+  fs.mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.email', 'test@example.com');
   git(dir, 'config', 'user.name', 'Test');

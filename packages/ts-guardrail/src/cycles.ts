@@ -1,14 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import madge from 'madge';
 import { isTestFile } from './files';
-import { GuardrailConfig } from './types';
-
-export interface GraphInput {
-  root: string;
-  files: string[];
-  config: GuardrailConfig;
-}
+import type { GraphInput } from './graph';
 
 /** Union-find over madge's elementary cycles: cycles sharing a file belong to one component. */
 class Components {
@@ -46,6 +39,7 @@ class Components {
 export async function findCycles(input: GraphInput): Promise<string[][]> {
   const files = input.files.filter((file) => !isTestFile(file, input.config));
   if (files.length === 0) return [];
+  const { default: madge } = await import('madge');
   const tsConfig = path.join(input.root, 'tsconfig.json');
   const result = await madge(files.map((file) => path.join(input.root, file)), {
     baseDir: input.root,
