@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.0.8
 
 ### Changed
 
-- Java: runs are several times faster, most of all without `--staged`.
+- Java: runs without `--staged` are several times faster, runs with `--staged` or `--strict` up to about twice as fast.
   - Only files that differ from `HEAD` are analyzed, several at a time. A clean tree always passes, and a file that cannot be parsed is only mentioned when it changed.
   - Files of `HEAD` are read with one git process instead of one per file, and only those that can decide a result.
   - The JVM starts faster: it uses a class archive, which the first run after an update writes next to the compiled script.
