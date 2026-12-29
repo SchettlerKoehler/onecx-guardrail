@@ -56,6 +56,13 @@ put Bad src/Bad.java
 check "untracked bad file fails" "$(run)" 1
 rm src/Bad.java; put Supp src/Legacy.java; git add .; git show HEAD:src/Legacy.java > src/Legacy.java
 check "staged change fails when the working tree is back to HEAD" "$(run --staged)" 1
+newrepo; put Legacy src/Legacy.java; git add .; git commit -q -m legacy; git mv src/Legacy.java src/Moved.java
+check "renamed file counts as new" "$(run)" 1
+newrepo; put Good sub/src/Good.java; git add .; git commit -q -m good; put Bad src/Bad.java
+check "changes outside --root do not count" "$(run --root sub)" 0
+newrepo; for i in 1 2 3 4 5 6 7 8; do echo "class {" > "Broken$i.java"; done
+check "files that cannot be parsed are skipped" "$(run)" 0
+[ "$(grep -o 'skipped Broken[0-9]' /tmp/gr-err.txt | tr -dc 0-9)" = 12345678 ] && echo "ok   skipped files in order" || { echo "FAIL skipped files in order"; fail=1; }
 
 echo "# baseline"
 newrepo; put Bad src/Bad.java; git add .
@@ -63,12 +70,22 @@ check "fails without baseline" "$(run --strict)" 1
 check "init-baseline exit" "$(run --init-baseline)" 0
 grep -q '"runtime": "java"' .guardrail-baseline.json && echo "ok   baseline runtime" || { echo "FAIL baseline runtime"; fail=1; }
 check "passes with baseline" "$(run)" 0
+git add .; git commit -q -m legacy
+check "unchanged file passes with baseline" "$(run)" 0
+put Supp src/Supp.java
+check "new suppression fails with baseline" "$(run)" 1
 
 echo "# cycles"
 newrepo; put CycA src/a/CycA.java; put CycB src/b/CycB.java; git add .
 check "cycle fails" "$(run)" 1
 grep -q "CIRCULAR_DEPENDENCY" /tmp/gr-err.txt && grep -q "demo.a -> demo.b -> demo.a" /tmp/gr-err.txt \
   && echo "ok   cycle output" || { echo "FAIL cycle output"; fail=1; }
+
+newrepo; put CycA src/a/CycA.java; put CycB src/b/CycB.java; git add .; git commit -q -m legacy
+put PkgZ src/p/PkgZ.java; put SubX src/p/sub/SubX.java; put SubY src/p/sub/SubY.java; put PkgHelper src/p/PkgHelper.java
+check "new cycle next to an old one fails" "$(run)" 1
+grep -q "demo.p -> demo.p.sub" /tmp/gr-err.txt && ! grep -q "demo.a" /tmp/gr-err.txt \
+  && echo "ok   only the new cycle is reported" || { echo "FAIL only the new cycle is reported"; fail=1; }
 
 echo "# suppressions"
 newrepo; put Supp src/Supp.java; git add .

@@ -1,6 +1,7 @@
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 /** Files that differ from HEAD in the index or in the working tree. */
 record Changes(boolean everything, Set<String> files) {
@@ -17,8 +18,8 @@ record Changes(boolean everything, Set<String> files) {
         return new Changes(false, files);
     }
 
-    List<String> among(List<String> candidates) {
-        return candidates.stream().filter(this::contains).toList();
+    Set<String> among(List<String> candidates) {
+        return candidates.stream().filter(this::contains).collect(Collectors.toSet());
     }
 
     boolean contains(String file) {

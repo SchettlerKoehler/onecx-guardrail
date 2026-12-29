@@ -10,15 +10,15 @@ import java.util.function.Predicate;
 record HeadTree(Git git) {
     /** The tree has the paths of all files, but only the wanted ones are written. */
     Tree extract(Path tmp, Predicate<String> wanted) throws IOException {
-        GitObjects git = new GitObjects(this.git);
-        Map<String, String> objects = git.head();
-        List<String> files = objects.keySet().stream().filter(wanted).toList();
-        List<String> contents = git.read(files.stream().map(objects::get).toList());
+        GitObjects objects = new GitObjects(git);
+        Map<String, String> ids = objects.head();
+        List<String> files = ids.keySet().stream().filter(wanted).toList();
+        List<String> contents = objects.read(files.stream().map(ids::get).toList());
         for (int i = 0; i < files.size(); i++) {
             Path file = tmp.resolve(files.get(i));
             Files.createDirectories(file.getParent());
             Files.writeString(file, contents.get(i), StandardCharsets.UTF_8);
         }
-        return new Tree(tmp, objects.keySet());
+        return new Tree(tmp, ids.keySet());
     }
 }

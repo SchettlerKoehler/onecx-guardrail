@@ -32,9 +32,11 @@ record GitObjects(Git git) {
             Process process = git.command("cat-file", "--batch").redirectInput(input.toFile()).start();
             try (DataInputStream out = new DataInputStream(process.getInputStream())) {
                 return contents(out, ids.size());
+            } finally {
+                process.onExit().join();
             }
         } finally {
-            Files.delete(input);
+            Files.deleteIfExists(input);
         }
     }
 
@@ -42,6 +44,9 @@ record GitObjects(Git git) {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             String header = header(in);
+            if (header.endsWith(" missing")) {
+                throw new IOException("git cannot read object " + header);
+            }
             byte[] content = new byte[Integer.parseInt(header.substring(header.lastIndexOf(' ') + 1))];
             in.readFully(content);
             in.readByte();

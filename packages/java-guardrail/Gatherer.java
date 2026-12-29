@@ -13,7 +13,7 @@ record Gatherer(OnecxGuardrail o, Git git, Config cfg) {
         List<String> files = new ArrayList<>(now.java(cfg));
         files.retainAll(candidates);
         Survey survey = new Survey(now, cfg);
-        Facts measured = relevant.none() ? survey.metrics(List.of()) : survey.metricsAndCycles(relevant.among(files));
+        Facts measured = relevant.none() ? survey.metrics(Set.of()) : survey.metricsAndCycles(relevant.among(files));
         return new Facts(files, measured.measures(), measured.cycles());
     }
 }
