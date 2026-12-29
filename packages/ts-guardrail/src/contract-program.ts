@@ -15,8 +15,12 @@ export interface Settings {
 export class Dependencies {
   readonly system = cachedSystem();
   readonly sharedFiles = new SharedFiles();
+  readonly sources: ReadonlySet<string>;
 
-  constructor(readonly root: string) {}
+  /** `files` are the sources of the working tree, relative to the root. */
+  constructor(readonly root: string, files: string[]) {
+    this.sources = new Set(files);
+  }
 }
 
 export class ContractProgram {
@@ -32,6 +36,21 @@ export class ContractProgram {
       ? path.join(this.dependencies.root, relative) : fileName;
   }
 
+  /**
+   * Links in node_modules lead to workspace packages. Their sources are those below this root, spelled
+   * like its other files. A source that HEAD does not have stays missing there; anything else that only
+   * the working tree has, such as generated declarations, is shared like an installed dependency.
+   */
+  private realpath(fileName: string): string {
+    const { root, system, sources } = this.dependencies;
+    const real = system.realpath(this.remap(fileName));
+    const relative = path.relative(system.realpath(root), real);
+    const parts = relative.split(path.sep);
+    if (parts[0] === '..' || parts.includes('node_modules')) return real;
+    const own = path.join(this.root, relative);
+    return system.fileExists(own) || sources.has(parts.join('/')) ? own : real;
+  }
+
   private configHost(): FileSystem {
     const { system } = this.dependencies;
     return {
@@ -39,7 +58,7 @@ export class ContractProgram {
       readFile: (name) => system.readFile(this.remap(name)),
       fileExists: (name) => system.fileExists(this.remap(name)),
       directoryExists: (name) => system.directoryExists(this.remap(name)),
-      realpath: (name) => system.realpath(this.remap(name)),
+      realpath: (name) => this.realpath(name),
     };
   }
 
@@ -76,7 +95,7 @@ export class ContractProgram {
     host.readFile = (name) => readFile(this.remap(name));
     host.fileExists = (name) => system.fileExists(this.remap(name));
     host.directoryExists = (name) => system.directoryExists(this.remap(name));
-    host.realpath = (name) => system.realpath(this.remap(name));
+    host.realpath = (name) => this.realpath(name);
     host.getDirectories = system.getDirectories;
     return host;
   }

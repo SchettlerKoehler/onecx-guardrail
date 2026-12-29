@@ -35,20 +35,72 @@ test('a repository with node_modules and many tsconfigs is checked within a smal
   assert.match(run.stdout, /ONECX-GUARDRAIL PASSED/);
 });
 
-test('a workspace package linked into node_modules does not count as an external API', () => {
+const LOCAL_USE = `import { local } from 'lib';\nlocal((a: number, b: number, c: string, d: number) => a);\n`;
+
+const WIDER = LOCAL_USE.replace('d: number', 'd: number, e: number');
+
+/** A repository whose package `lib` is linked into node_modules, as package managers do for workspaces. */
+function workspaceRepo(): string {
   const repo = createRepo();
   write(repo, '.gitignore', 'node_modules\n');
   write(repo, 'packages/lib/package.json', JSON.stringify({ name: 'lib', types: 'index.ts' }));
   write(repo, 'packages/lib/tsconfig.json', '{}');
   write(repo, 'packages/lib/index.ts', 'export function local(cb: (a: number, b: number, c: string, d: number) => unknown) { return cb; }\n');
   write(repo, 'packages/app/tsconfig.json', '{}');
-  write(repo, 'packages/app/a.ts', `import { local } from 'lib';\nlocal((a: number, b: number, c: string, d: number) => a);\n`);
-  fs.mkdirSync(path.join(repo, 'node_modules'));
-  fs.symlinkSync('../packages/lib', path.join(repo, 'node_modules/lib'), 'dir');
+  write(repo, 'packages/app/a.ts', LOCAL_USE);
+  link(repo, 'packages/lib');
+  return repo;
+}
 
-  const run = runCli(repo, ['--strict']);
+function link(repo: string, directory: string): void {
+  fs.rmSync(path.join(repo, 'node_modules'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(repo, 'node_modules'));
+  fs.symlinkSync(`../${directory}`, path.join(repo, 'node_modules/lib'), 'dir');
+}
+
+test('a workspace package linked into node_modules does not count as an external API', () => {
+  const run = runCli(workspaceRepo(), ['--strict']);
   assert.equal(run.status, 1, run.stderr);
   assert.match(run.stderr, /TOO_MANY_PARAMETERS[\s\S]*packages\/app\/a\.ts :: local/);
+});
+
+test('a callback of a linked workspace package that did not change is not reported', () => {
+  const repo = workspaceRepo();
+  commitAll(repo);
+  write(repo, 'other.ts', 'export const x = 1;\n');
+  assert.equal(runCli(repo, []).status, 0);
+
+  fs.renameSync(path.join(repo, 'packages/lib'), path.join(repo, 'lib'));
+  link(repo, 'lib');
+  assert.equal(runCli(repo, []).status, 0);
+
+  write(repo, 'packages/app/a.ts', WIDER);
+  assert.match(runCli(repo, []).stderr, /packages\/app\/a\.ts :: local\s+- Metric: 4 -> 5/);
+});
+
+test('generated code of a linked workspace package has the same contract in HEAD', () => {
+  const repo = workspaceRepo();
+  write(repo, '.gitignore', 'node_modules\ngen\n');
+  fs.renameSync(path.join(repo, 'packages/lib/index.ts'), path.join(repo, 'packages/lib/gen.ts'));
+  fs.mkdirSync(path.join(repo, 'packages/lib/gen'));
+  fs.renameSync(path.join(repo, 'packages/lib/gen.ts'), path.join(repo, 'packages/lib/gen/index.ts'));
+  write(repo, 'packages/lib/package.json', JSON.stringify({ name: 'lib', types: 'gen/index.ts' }));
+  write(repo, 'packages/app/a.ts', LOCAL_USE.replace('d: number', 'd: number, e: number, f: number, g: number'));
+  commitAll(repo);
+  write(repo, 'packages/app/a.ts', LOCAL_USE.replace('d: number', 'd: number, e: number, f: number, g: number, h: number'));
+  assert.match(runCli(repo, []).stderr, /Metric: 3 -> 4/);
+});
+
+test('a linked workspace package counts as local when --root is a link too', () => {
+  const repo = workspaceRepo();
+  commitAll(repo);
+  const root = `${repo}-link`;
+  fs.symlinkSync(repo, root, 'dir');
+  assert.equal(runCli(repo, ['--strict', '--root', root]).status, 1);
+  assert.equal(runCli(repo, ['--root', root]).status, 0);
+
+  write(repo, 'packages/app/a.ts', WIDER);
+  assert.match(runCli(repo, ['--root', root]).stderr, /Metric: 4 -> 5/);
 });
 
 test('external contracts are found in a file that starts with a byte order mark', () => {

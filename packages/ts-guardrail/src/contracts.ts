@@ -47,7 +47,7 @@ export class CallbackContracts {
   private readonly configs = new Map<string, string | undefined>();
   private index: ContractIndex | undefined;
 
-  constructor(private readonly root: string, private readonly files: string[], readonly dependencies = new Dependencies(root)) {
+  constructor(private readonly root: string, private readonly files: string[], readonly dependencies = new Dependencies(root, files)) {
     this.programs = new ContractProgram(root, files, dependencies);
   }
 

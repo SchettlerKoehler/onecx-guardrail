@@ -9,7 +9,6 @@ export interface LintedFunction {
   lines: number;
   cognitive: number;
   depth: number;
-  params: number;
 }
 
 export interface LintResult {
@@ -38,7 +37,6 @@ const CONFIG: Linter.Config[] = [
     rules: {
       'max-lines': ['warn', { max: 0, ...COUNTED }],
       'max-lines-per-function': ['warn', { max: 0, IIFEs: true, ...COUNTED }],
-      'max-params': ['warn', 0],
       'max-depth': ['warn', 0],
       'sonarjs/cognitive-complexity': ['warn', 0],
     },
@@ -75,7 +73,6 @@ function innermost(functions: FoundFunction[], sf: ts.SourceFile, position: numb
 function apply(target: LintedFunction, message: Linter.LintMessage): void {
   const value = numberOf(message);
   if (message.ruleId === 'max-depth') target.depth = Math.max(target.depth, value);
-  else if (message.ruleId === 'max-params') target.params = value;
   else if (message.ruleId === 'max-lines-per-function') target.lines = value;
   else if (message.ruleId === 'sonarjs/cognitive-complexity') target.cognitive = value;
 }
@@ -83,7 +80,7 @@ function apply(target: LintedFunction, message: Linter.LintMessage): void {
 export function lintSource(input: LintInput): LintResult {
   const messages = linter.verify(input.text, CONFIG, { filename: input.file });
   const byFunction = new Map<FoundFunction, LintedFunction>();
-  for (const found of input.functions) byFunction.set(found, { lines: 0, cognitive: 0, depth: 0, params: 0 });
+  for (const found of input.functions) byFunction.set(found, { lines: 0, cognitive: 0, depth: 0 });
   let fileLines = 0;
   for (const message of messages) {
     if (message.fatal) throw new Error(`cannot parse ${input.file}: ${message.message}`);

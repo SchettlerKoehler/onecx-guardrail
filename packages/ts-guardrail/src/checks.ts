@@ -5,11 +5,11 @@ import { BeforeSource } from './before';
 import { Clone, cloneTarget } from './clones';
 import { CallbackContracts } from './contracts';
 import { cycleKey, cycleTarget } from './cycles';
-import { exceedsSignature, functionRefs } from './function-refs';
+import { functionRefs } from './function-refs';
 import { clonesOf, cyclesOf } from './graph';
 import { directoryReader } from './modules';
 import { ratchetMetrics } from './ratchet';
-import { ContractScope } from './signature';
+import { ContractScope, exceedsSignature } from './signature';
 import { collectAddedLines, scanLines, wholeFileLines } from './suppressions';
 import { GuardrailConfig, Metric, RuleCode, Violation } from './types';
 import { dependsOnOtherFiles } from './unchanged';
@@ -38,8 +38,7 @@ export function analyzeFile(ctx: AnalyzeContext, file: string): Metric[] {
 function exceedingMetrics(ctx: CheckContext): Map<string, Metric[]> {
   const read = directoryReader(ctx.root);
   const files = ctx.inspected.filter((file) => !ctx.before.isUnchanged(file) || dependsOnOtherFiles(file, { config: ctx.config, read }));
-  const { maxParameters } = ctx.config.thresholds;
-  ctx.contracts.resolve(functionRefs(files, read, (found) => exceedsSignature(found, maxParameters)));
+  ctx.contracts.resolve(functionRefs(files, read, (found) => exceedsSignature(found, ctx.config.thresholds)));
   const exceeding = new Map<string, Metric[]>();
   for (const file of files) {
     const metrics = analyzeFile({ ...ctx, contractScope: 'exceeding' }, file).filter((metric) => metric.value > metric.limit);

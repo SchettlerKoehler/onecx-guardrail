@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- TypeScript: a callback passed to a workspace package that is linked into `node_modules` was reported although it did not change. The package counted as external in `HEAD`, which could also hide a violation. With `--root` through a symbolic link, such packages counted as external in the working tree too.
+- TypeScript: `TOO_MANY_PARAMETERS` counts the parameters of the function itself. Parameters of a function type or an overload inside of it could replace the count, so too many parameters were missed or reported wrongly. `this: void` is not a parameter, but one too few was counted next to it. Some values in an existing baseline can be too low now; write it again if an unchanged function is reported.
+- Java: `--root` with a subdirectory of the repository failed with `git show HEAD:<file> failed`, or compared with a file of the same path outside of it. With `--staged` it did not check new files.
+
 ## 0.0.7
 
 ### Changed
