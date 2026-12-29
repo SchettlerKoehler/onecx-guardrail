@@ -13,12 +13,13 @@ final class Run {
     }
 
     int execute() throws IOException {
-        Facts facts = new Gatherer(o, git, cfg).gather();
+        Changes changes = o.strict || o.initBaseline ? Changes.ALL : Changes.sinceHead(git);
+        Previous previous = new Previous(o, git, cfg);
+        Facts facts = new Gatherer(o, git, cfg).gather(previous.isHead() ? changes : Changes.ALL);
         if (o.initBaseline) {
             BaselineWriter.write(Baseline.of(facts), o.baseline != null ? o.baseline : git.defaultBaseline());
             return 0;
         }
-        Baseline prev = new Previous(o, git, cfg).load(facts.files());
-        return new Output(o).print(new Checks(o, git, cfg).run(facts, prev), facts.files().size());
+        return new Output(o).print(new Checks(o, git, cfg, changes).run(facts, previous.load(facts)), facts.files().size());
     }
 }

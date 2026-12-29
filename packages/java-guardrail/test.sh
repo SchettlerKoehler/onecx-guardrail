@@ -45,6 +45,18 @@ put Legacy sub/src/Legacy.java; put Supp sub/src/Supp.java; git add .; git commi
 echo "// note" >> sub/src/Supp.java; git add .
 check "existing suppression below --root passes" "$(run --root sub)" 0
 
+echo "# only changes against HEAD are analysed"
+newrepo; put Legacy src/Legacy.java; put CycA src/a/CycA.java; put CycB src/b/CycB.java; git add .; git commit -q -m legacy
+check "clean tree passes" "$(run)" 0
+grep -q "PASSED\] 3 file" /tmp/gr-out.txt && echo "ok   clean tree counts all files" || { echo "FAIL clean tree counts all files"; fail=1; }
+check "clean tree fails with --strict" "$(run --strict)" 1
+put Good "src/Good one.java"
+check "legacy debt and cycle pass next to a new file" "$(run)" 0
+put Bad src/Bad.java
+check "untracked bad file fails" "$(run)" 1
+rm src/Bad.java; put Supp src/Legacy.java; git add .; git show HEAD:src/Legacy.java > src/Legacy.java
+check "staged change fails when the working tree is back to HEAD" "$(run --staged)" 1
+
 echo "# baseline"
 newrepo; put Bad src/Bad.java; git add .
 check "fails without baseline" "$(run --strict)" 1
@@ -92,6 +104,8 @@ grep -q "FUNCTION_TOO_LONG" /tmp/gr-err.txt && echo "ok   long production method
 echo "# json"
 newrepo; put Bad src/Bad.java; git add .
 check "json exit" "$(run --staged --format json)" 1
+[ "$(grep -o '^    "[a-z]*"' /tmp/gr-out.txt | head -8 | tr -d ' \n"')" = ruletargetbeforeafterlimitprinciplewhyfix ] \
+  && echo "ok   field order" || { echo "FAIL field order"; fail=1; }
 [ ! -s /tmp/gr-err.txt ] && echo "ok   stderr empty" || { echo "FAIL stderr not empty"; fail=1; }
 python3 - /tmp/gr-out.txt "$here/../../shared/output.schema.json" <<'PY' && echo "ok   schema" || { echo "FAIL schema"; fail=1; }
 import json, re, sys

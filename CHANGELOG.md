@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- Java: runs are several times faster, most of all without `--staged`.
+  - Only files that differ from `HEAD` are analyzed, several at a time. A clean tree always passes, and a file that cannot be parsed is only mentioned when it changed.
+  - Files of `HEAD` are read with one git process instead of one per file, and only those that can decide a result.
+  - The JVM starts faster: it uses a class archive, which the first run after an update writes next to the compiled script.
+- Java: the fields of `--format json` always have the same order.
+
 ### Fixed
 
 - TypeScript: a callback passed to a workspace package that is linked into `node_modules` was reported although it did not change. The package counted as external in `HEAD`, which could also hide a violation. With `--root` through a symbolic link, such packages counted as external in the working tree too.

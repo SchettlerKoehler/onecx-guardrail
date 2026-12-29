@@ -1,10 +1,12 @@
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 /** One reported finding; principle, why and fix come from the rules table. */
+@JsonPropertyOrder({"rule", "target", "before", "after", "limit", "principle", "why", "fix"})
 record Violation(String rule, String target, Integer before, int after, int limit) {
     /** Report order: by rule, then target. */
     static final Comparator<Violation> ORDER = Comparator.comparing(Violation::rule).thenComparing(Violation::target);

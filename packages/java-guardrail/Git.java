@@ -10,11 +10,15 @@ import java.util.TreeSet;
 
 /** git through ProcessBuilder. */
 record Git(Path root) {
-    Optional<String> tryRun(String... args) {
+    ProcessBuilder command(String... args) {
         List<String> cmd = new ArrayList<>(List.of("git", "-c", "core.quotepath=off"));
         cmd.addAll(Arrays.asList(args));
+        return new ProcessBuilder(cmd).directory(root.toFile()).redirectError(Redirect.DISCARD);
+    }
+
+    Optional<String> tryRun(String... args) {
         try {
-            Process p = new ProcessBuilder(cmd).directory(root.toFile()).redirectError(Redirect.DISCARD).start();
+            Process p = command(args).start();
             String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             return p.waitFor() == 0 ? Optional.of(out) : Optional.empty();
         } catch (java.io.IOException | InterruptedException e) {
@@ -27,6 +31,10 @@ record Git(Path root) {
         Path dir = root != null ? root.toAbsolutePath().normalize()
             : Path.of(new Git(Path.of("").toAbsolutePath()).run("rev-parse", "--show-toplevel").trim());
         return new Git(dir);
+    }
+
+    boolean hasHead() {
+        return tryRun("rev-parse", "--verify", "HEAD").isPresent();
     }
 
     Path defaultBaseline() {

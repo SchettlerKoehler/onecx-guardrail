@@ -1,20 +1,20 @@
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /** Chooses the "before" state: nothing (--strict), a baseline file, or HEAD. */
 record Previous(OnecxGuardrail o, Git git, Config cfg) {
-    Baseline load(List<String> files) throws IOException {
-        Path def = git.defaultBaseline();
+    /** Whether the previous state is HEAD, so that files without changes cannot be worse. */
+    boolean isHead() {
+        return !o.strict && !o.initBaseline && o.baseline == null && !Files.exists(git.defaultBaseline());
+    }
+
+    Baseline load(Facts facts) throws IOException {
         if (o.strict) {
-            return Baseline.of(Map.of(), Set.of());
+            return Baseline.NONE;
         }
-        if (o.baseline != null || Files.exists(def)) {
-            return Baseline.read(o.baseline != null ? o.baseline : def);
+        if (isHead()) {
+            return new Head(git, cfg).load(facts);
         }
-        return new Head(git, cfg).load(files);
+        return Baseline.read(o.baseline != null ? o.baseline : git.defaultBaseline());
     }
 }

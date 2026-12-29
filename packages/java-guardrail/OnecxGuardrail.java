@@ -5,7 +5,11 @@
 //DEPS info.picocli:picocli:4.7.6
 //DEPS org.jgrapht:jgrapht-core:1.5.2
 //DEPS org.slf4j:slf4j-nop:1.7.36
-//SOURCES AddedLines.java Analyzer.java Baseline.java BaselineWriter.java Checks.java Collector.java Config.java CycleChecks.java Facts.java Gatherer.java Git.java Globs.java Head.java HeadTree.java Imports.java Json.java Measure.java MetricChecks.java MethodMetrics.java Output.java PackageCycles.java Pmd.java PmdLanguage.java PmdParse.java Previous.java Result.java Run.java Scc.java Shape.java Sink.java Skipped.java Suppressions.java TempDirs.java Tree.java TypeMetrics.java Violation.java
+// Short runs: a quick start matters more than peak speed. The class archive of the first run makes later ones
+// start faster; its log would end up in the output.
+//CDS
+//RUNTIME_OPTIONS -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Xlog:disable -Xlog:all=error:stderr
+//SOURCES AddedLines.java Analyzer.java Baseline.java BaselineWriter.java Changes.java Checks.java Collector.java Config.java CycleChecks.java Facts.java Gatherer.java Git.java GitObjects.java Globs.java Head.java HeadTree.java Imports.java Json.java Measure.java MetricChecks.java MethodMetrics.java Output.java PackageCycles.java Pmd.java PmdLanguage.java PmdParse.java Previous.java Result.java Run.java Scc.java Shape.java Sink.java Skipped.java Suppressions.java Survey.java TempDirs.java Tree.java TypeMetrics.java Violation.java
 
 import java.io.IOException;
 import java.nio.file.Path;
