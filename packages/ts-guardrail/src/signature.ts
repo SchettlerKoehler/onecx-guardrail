@@ -24,14 +24,23 @@ export interface SignatureValues {
   unresolved: boolean;
 }
 
-function exceeds(values: SignatureValues, thresholds: Thresholds): boolean {
-  return values.parameters > thresholds.maxParameters || values.booleanFlags > 0;
+/** Values without a callback contract. A `this` parameter is only a type annotation, it does not count. */
+function declaredValues({ node }: FoundFunction): SignatureValues {
+  const { booleanFlags, thisParameters } = measureFunction(node, functionName(node));
+  return { parameters: node.parameters.length - thisParameters, booleanFlags, unresolved: false };
 }
 
-/** `parameterCount` is the value of the lint rule, which includes a `this` parameter. */
-export function signatureValues(found: FoundFunction, ctx: SignatureContext, parameterCount: number): SignatureValues {
-  const { booleanFlags, thisParameters } = measureFunction(found.node, functionName(found.node));
-  const declared = { parameters: Math.max(0, parameterCount - thisParameters), booleanFlags, unresolved: false };
+function exceeds(values: SignatureValues, { maxParameters }: Pick<Thresholds, 'maxParameters'>): boolean {
+  return values.parameters > maxParameters || values.booleanFlags > 0;
+}
+
+/** Whether the function violates a signature rule unless a callback contract exempts it. */
+export function exceedsSignature(found: FoundFunction, thresholds: Pick<Thresholds, 'maxParameters'>): boolean {
+  return exceeds(declaredValues(found), thresholds);
+}
+
+export function signatureValues(found: FoundFunction, ctx: SignatureContext): SignatureValues {
+  const declared = declaredValues(found);
   const scope = ctx.contractScope;
   const inScope = scope === 'exceeding' ? exceeds(declared, ctx.thresholds) : scope === 'all' || scope.has(found.symbol);
   if (!ctx.contracts || !inScope) return declared;

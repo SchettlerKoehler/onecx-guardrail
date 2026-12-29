@@ -33,6 +33,18 @@ check "unchanged passes" "$(run --staged)" 0
 put Legacy3 src/Legacy.java; git add .
 check "decrease passes" "$(run --staged)" 0
 
+echo "# root in a subdirectory"
+newrepo; put Legacy sub/src/Legacy.java; git add .; git commit -q -m legacy
+echo "// note" >> sub/src/Legacy.java; git add .
+check "legacy file below --root passes" "$(run --root sub)" 0
+check "staged legacy file below --root passes" "$(run --root sub --staged)" 0
+grep -q "PASSED\] 1 file" /tmp/gr-out.txt && echo "ok   staged file below --root is checked" || { echo "FAIL staged file below --root is checked"; fail=1; }
+put Legacy5 sub/src/Legacy.java; git add .
+check "staged increase below --root fails" "$(run --root sub --staged)" 1
+put Legacy sub/src/Legacy.java; put Supp sub/src/Supp.java; git add .; git commit -q -m suppression
+echo "// note" >> sub/src/Supp.java; git add .
+check "existing suppression below --root passes" "$(run --root sub)" 0
+
 echo "# baseline"
 newrepo; put Bad src/Bad.java; git add .
 check "fails without baseline" "$(run --strict)" 1

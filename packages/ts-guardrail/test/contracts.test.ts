@@ -159,7 +159,7 @@ export function callback(a: number, b: boolean, c: string, d: number) { return a
 const alias = callback;
 external(alias);
 `, `import { callback as invoke } from './a';\ninvoke(1, true, '', 2);\n`);
-  assert.equal(valueOf(metrics, 'TOO_MANY_PARAMETERS', 'local'), 4);
+  assert.equal(valueOf(metrics, 'TOO_MANY_PARAMETERS', 'local'), 1);
   assert.equal(valueOf(metrics, 'TOO_MANY_PARAMETERS', 'local#2'), 4);
   assert.equal(valueOf(metrics, 'BOOLEAN_FLAG_PARAMETER', 'local#2'), 1);
   assert.equal(valueOf(metrics, 'TOO_MANY_PARAMETERS', 'callback'), 4);

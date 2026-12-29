@@ -69,6 +69,19 @@ test('parameters exclude this and are measured on constructors too', () => {
   assert.equal(metrics.find((m) => m.rule === 'TOO_MANY_PARAMETERS')?.limit, 3);
 });
 
+test('parameters of function types and overloads do not count for the function around or next to them', () => {
+  const type = '(a: number, b: number, c: number, d: number) => void';
+  const metrics = analyze(`
+function callback(run: ${type}) { return run; }
+function four(a: number, b: number, c: number, run: (x: number) => void) { return run; }
+function inner() { type T = ${type}; return undefined as unknown as T; }
+function overloaded(a: number, b: number, c: number, d: number): void;
+function overloaded(a: number) { return a; }
+`);
+  const counts = ['callback', 'four', 'inner', 'overloaded'].map((name) => valueOf(metrics, 'TOO_MANY_PARAMETERS', name));
+  assert.deepEqual(counts, [1, 4, 0, 1]);
+});
+
 test('boolean flag parameters are found by type, literal type and default, setters are exempt', () => {
   const text = `export function a(x: boolean, y: true, z = false, w: number) {}
 export class P {

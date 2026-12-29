@@ -57,8 +57,7 @@ function valuesOf(found: FoundFunction, ctx: FunctionContext, signature: Signatu
 
 function functionMetrics(found: FoundFunction, ctx: FunctionContext): Metric[] {
   const target = { file: ctx.file, symbol: found.symbol };
-  const linted = ctx.linted.byFunction.get(found) as LintedFunction;
-  const signature = signatureValues(found, ctx, linted.params);
+  const signature = signatureValues(found, ctx);
   // A test suite is a container: its length is that of its tests, which are measured on their own.
   const container = ctx.isTest && isSuiteCallback(found.node);
   const result = valuesOf(found, ctx, signature)

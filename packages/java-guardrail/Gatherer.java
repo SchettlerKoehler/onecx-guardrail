@@ -8,7 +8,7 @@ record Gatherer(OnecxGuardrail o, Git git, Config cfg) {
     Facts gather() throws IOException {
         Set<String> tracked = git.nul("ls-files", "-z", "--cached", "--others", "--exclude-standard");
         Tree now = new Tree(git.root(), tracked);
-        Set<String> candidates = o.staged ? git.nul("diff", "--cached", "--name-only", "-z", "--diff-filter=ACMR") : tracked;
+        Set<String> candidates = o.staged ? git.nul("diff", "--cached", "--name-only", "--relative", "-z", "--diff-filter=ACMR") : tracked;
         List<String> files = new ArrayList<>(now.java(cfg));
         files.retainAll(candidates);
         Analyzer analyzer = new Analyzer(cfg);

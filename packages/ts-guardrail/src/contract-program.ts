@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import * as ts from 'typescript';
 import { cachedSystem, FileSystem } from './cached-system';
+import { isLanguageFile } from './files';
 import { programKey } from './program-key';
 import { SharedFiles } from './shared-files';
 
@@ -32,6 +33,20 @@ export class ContractProgram {
       ? path.join(this.dependencies.root, relative) : fileName;
   }
 
+  /**
+   * Links in node_modules lead to workspace packages of the working tree. HEAD has its own version of
+   * their sources, also when it has none; generated declarations only exist in the working tree.
+   */
+  private realpath(fileName: string): string {
+    const { root, system } = this.dependencies;
+    const real = system.realpath(this.remap(fileName));
+    const relative = path.relative(system.realpath(root), real);
+    const parts = relative.split(path.sep);
+    if (this.root === root || parts[0] === '..' || parts.includes('node_modules')) return real;
+    const own = path.join(this.root, relative);
+    return system.fileExists(own) || isLanguageFile(real) ? own : real;
+  }
+
   private configHost(): FileSystem {
     const { system } = this.dependencies;
     return {
@@ -39,7 +54,7 @@ export class ContractProgram {
       readFile: (name) => system.readFile(this.remap(name)),
       fileExists: (name) => system.fileExists(this.remap(name)),
       directoryExists: (name) => system.directoryExists(this.remap(name)),
-      realpath: (name) => system.realpath(this.remap(name)),
+      realpath: (name) => this.realpath(name),
     };
   }
 
@@ -76,7 +91,7 @@ export class ContractProgram {
     host.readFile = (name) => readFile(this.remap(name));
     host.fileExists = (name) => system.fileExists(this.remap(name));
     host.directoryExists = (name) => system.directoryExists(this.remap(name));
-    host.realpath = (name) => system.realpath(this.remap(name));
+    host.realpath = (name) => this.realpath(name);
     host.getDirectories = system.getDirectories;
     return host;
   }

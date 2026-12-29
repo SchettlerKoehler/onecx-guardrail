@@ -14,7 +14,7 @@ record AddedLines(Git git, Path root, String diffBase) {
 
     Map<Integer, String> of(String file) throws IOException {
         Map<Integer, String> out = new TreeMap<>();
-        if (diffBase == null || git.tryRun("cat-file", "-e", "HEAD:" + file).isEmpty()) {
+        if (diffBase == null || git.tryRun("cat-file", "-e", "HEAD:./" + file).isEmpty()) {
             List<String> lines = Files.readAllLines(root.resolve(file), StandardCharsets.UTF_8);
             for (int i = 0; i < lines.size(); i++) {
                 out.put(i + 1, lines.get(i));
