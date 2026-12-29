@@ -37,6 +37,8 @@ test('a repository with node_modules and many tsconfigs is checked within a smal
 
 const LOCAL_USE = `import { local } from 'lib';\nlocal((a: number, b: number, c: string, d: number) => a);\n`;
 
+const WIDER = LOCAL_USE.replace('d: number', 'd: number, e: number');
+
 /** A repository whose package `lib` is linked into node_modules, as package managers do for workspaces. */
 function workspaceRepo(): string {
   const repo = createRepo();
@@ -72,8 +74,33 @@ test('a callback of a linked workspace package that did not change is not report
   link(repo, 'lib');
   assert.equal(runCli(repo, []).status, 0);
 
-  write(repo, 'packages/app/a.ts', LOCAL_USE.replace('d: number', 'd: number, e: number'));
+  write(repo, 'packages/app/a.ts', WIDER);
   assert.match(runCli(repo, []).stderr, /packages\/app\/a\.ts :: local\s+- Metric: 4 -> 5/);
+});
+
+test('generated code of a linked workspace package has the same contract in HEAD', () => {
+  const repo = workspaceRepo();
+  write(repo, '.gitignore', 'node_modules\ngen\n');
+  fs.renameSync(path.join(repo, 'packages/lib/index.ts'), path.join(repo, 'packages/lib/gen.ts'));
+  fs.mkdirSync(path.join(repo, 'packages/lib/gen'));
+  fs.renameSync(path.join(repo, 'packages/lib/gen.ts'), path.join(repo, 'packages/lib/gen/index.ts'));
+  write(repo, 'packages/lib/package.json', JSON.stringify({ name: 'lib', types: 'gen/index.ts' }));
+  write(repo, 'packages/app/a.ts', LOCAL_USE.replace('d: number', 'd: number, e: number, f: number, g: number'));
+  commitAll(repo);
+  write(repo, 'packages/app/a.ts', LOCAL_USE.replace('d: number', 'd: number, e: number, f: number, g: number, h: number'));
+  assert.match(runCli(repo, []).stderr, /Metric: 3 -> 4/);
+});
+
+test('a linked workspace package counts as local when --root is a link too', () => {
+  const repo = workspaceRepo();
+  commitAll(repo);
+  const root = `${repo}-link`;
+  fs.symlinkSync(repo, root, 'dir');
+  assert.equal(runCli(repo, ['--strict', '--root', root]).status, 1);
+  assert.equal(runCli(repo, ['--root', root]).status, 0);
+
+  write(repo, 'packages/app/a.ts', WIDER);
+  assert.match(runCli(repo, ['--root', root]).stderr, /Metric: 4 -> 5/);
 });
 
 test('external contracts are found in a file that starts with a byte order mark', () => {

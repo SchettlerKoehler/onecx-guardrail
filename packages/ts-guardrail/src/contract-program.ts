@@ -1,7 +1,6 @@
 import * as path from 'node:path';
 import * as ts from 'typescript';
 import { cachedSystem, FileSystem } from './cached-system';
-import { isLanguageFile } from './files';
 import { programKey } from './program-key';
 import { SharedFiles } from './shared-files';
 
@@ -16,8 +15,12 @@ export interface Settings {
 export class Dependencies {
   readonly system = cachedSystem();
   readonly sharedFiles = new SharedFiles();
+  readonly sources: ReadonlySet<string>;
 
-  constructor(readonly root: string) {}
+  /** `files` are the sources of the working tree, relative to the root. */
+  constructor(readonly root: string, files: string[]) {
+    this.sources = new Set(files);
+  }
 }
 
 export class ContractProgram {
@@ -34,17 +37,18 @@ export class ContractProgram {
   }
 
   /**
-   * Links in node_modules lead to workspace packages of the working tree. HEAD has its own version of
-   * their sources, also when it has none; generated declarations only exist in the working tree.
+   * Links in node_modules lead to workspace packages. Their sources are those below this root, spelled
+   * like its other files. A source that HEAD does not have stays missing there; anything else that only
+   * the working tree has, such as generated declarations, is shared like an installed dependency.
    */
   private realpath(fileName: string): string {
-    const { root, system } = this.dependencies;
+    const { root, system, sources } = this.dependencies;
     const real = system.realpath(this.remap(fileName));
     const relative = path.relative(system.realpath(root), real);
     const parts = relative.split(path.sep);
-    if (this.root === root || parts[0] === '..' || parts.includes('node_modules')) return real;
+    if (parts[0] === '..' || parts.includes('node_modules')) return real;
     const own = path.join(this.root, relative);
-    return system.fileExists(own) || isLanguageFile(real) ? own : real;
+    return system.fileExists(own) || sources.has(parts.join('/')) ? own : real;
   }
 
   private configHost(): FileSystem {
