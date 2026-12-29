@@ -2,19 +2,23 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
 
-/** Extracts the HEAD version of all accepted files below the root into a directory. */
-record HeadTree(Git git, Config cfg) {
-    Tree extract(Path tmp) throws IOException {
-        boolean hasHead = git.tryRun("rev-parse", "--verify", "HEAD").isPresent();
-        Set<String> paths = hasHead ? git.nul("ls-tree", "-r", "-z", "--name-only", "HEAD") : Set.of();
-        for (String p : paths) {
-            if (cfg.accepts(p)) {
-                Files.createDirectories(tmp.resolve(p).getParent());
-                Files.writeString(tmp.resolve(p), git.run("show", "HEAD:./" + p), StandardCharsets.UTF_8);
-            }
+/** Extracts the HEAD version of files below the root into a directory. */
+record HeadTree(Git git) {
+    /** The tree has the paths of all files, but only the wanted ones are written. */
+    Tree extract(Path tmp, Predicate<String> wanted) throws IOException {
+        GitObjects objects = new GitObjects(git);
+        Map<String, String> ids = objects.head();
+        List<String> files = ids.keySet().stream().filter(wanted).toList();
+        List<String> contents = objects.read(files.stream().map(ids::get).toList());
+        for (int i = 0; i < files.size(); i++) {
+            Path file = tmp.resolve(files.get(i));
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, contents.get(i), StandardCharsets.UTF_8);
         }
-        return new Tree(tmp, paths);
+        return new Tree(tmp, ids.keySet());
     }
 }

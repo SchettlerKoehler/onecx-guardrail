@@ -9,6 +9,9 @@ import java.util.TreeSet;
 /** The ratchet baseline; also the in-memory "previous state" (HEAD, baseline file or empty). */
 record Baseline(int version, String runtime, Map<String, Integer> metrics, Map<String, Integer> files,
     Set<String> cycles, List<String> clones) {
+    /** Nothing existed before. */
+    static final Baseline NONE = of(Map.of(), Set.of());
+
     static Baseline of(Map<String, Integer> metrics, Set<String> cycles) {
         return new Baseline(1, "java", metrics, Map.of(), cycles, List.of());
     }

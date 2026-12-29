@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.0.8
+
+### Changed
+
+- Java: runs without `--staged` are several times faster, runs with `--staged` or `--strict` up to about twice as fast.
+  - Only files that differ from `HEAD` are analyzed, several at a time. Without `--strict` or a baseline, a tree without changes always passes, and a file that cannot be parsed is only mentioned when it changed. Files marked `skip-worktree` or `assume-unchanged` count as unchanged.
+  - Files of `HEAD` are read with one git process instead of one per file, and only those that can decide a result.
+  - The JVM starts faster, with the C1 compiler only and the serial collector.
+- Java: the fields of `--format json` always have the same order.
 
 ### Fixed
 

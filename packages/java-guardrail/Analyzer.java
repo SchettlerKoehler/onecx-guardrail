@@ -1,10 +1,7 @@
-import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
-import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import net.sourceforge.pmd.lang.document.TextDocument;
+import java.util.Optional;
 
 /** Computes all measures of Java files. */
 final class Analyzer {
@@ -15,22 +12,20 @@ final class Analyzer {
         this.cfg = cfg;
     }
 
-    Collection<Measure> analyze(Path dir, String rel) throws IOException {
-        try (TextDocument doc = TextDocument.create(language.file(dir, rel))) {
-            return new Collector(cfg, rel).collect(language.parse(doc));
+    private Analysis analyze(Path dir, String rel) {
+        try {
+            return Analysis.of(language.read(dir.resolve(rel), new Collector(cfg, rel)::collect));
+        } catch (UncheckedIOException e) {
+            throw e;
         } catch (RuntimeException e) {
-            return Skipped.warn(rel, e);
+            return Analysis.skip(rel, e);
         }
     }
 
-    /** Metric key to value for the given files below dir. */
-    Map<String, Integer> metrics(Path dir, List<String> files) throws IOException {
-        Map<String, Integer> out = new HashMap<>();
-        for (String f : files) {
-            for (Measure m : analyze(dir, f)) {
-                out.put(m.key(), m.value());
-            }
-        }
-        return out;
+    /** Measures of files below dir. These and the notes on stderr are in the order of the files. */
+    List<Measure> measures(Path dir, List<String> files) {
+        List<Analysis> analyses = files.parallelStream().map(f -> analyze(dir, f)).toList();
+        analyses.stream().map(Analysis::skipped).flatMap(Optional::stream).forEach(System.err::println);
+        return analyses.stream().flatMap(a -> a.measures().stream()).toList();
     }
 }
