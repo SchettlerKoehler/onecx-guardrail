@@ -16,6 +16,11 @@ export function binding(file: string, name: string): string {
   return `binding:${file}:${name}`;
 }
 
+/** The file that a binding belongs to; undefined for other places. */
+export function bindingFile(place: string): string | undefined {
+  return /^binding:(.*):[^:]*$/s.exec(place)?.[1];
+}
+
 export function member(name: string): string {
   return `member:${name}`;
 }
@@ -38,6 +43,7 @@ export function exportPlaces(file: string, name: string): string[] {
 export class Modules {
   private readonly known: ReadonlySet<string>;
 
+  /** `files` are those that a relative path without extension identifies. */
   constructor(files: string[]) {
     this.known = new Set(files.map(moduleOf));
   }

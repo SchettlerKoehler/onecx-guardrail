@@ -6,6 +6,7 @@ import { Contract } from './contract-signatures';
 import { isLanguageFile } from './files';
 import { FunctionNode } from './functions';
 import { functionKey, ProjectUsages } from './project-usages';
+import { Modules } from './value-names';
 
 /** A function by its position; `file` is relative to the root. */
 export interface FunctionRef {
@@ -85,15 +86,22 @@ export class CallbackContracts {
   }
 
   /** Sources of the projects that git does not list, such as generated code or files outside of the root. */
-  private otherSources(): string[] {
+  private otherSources(configs: Set<string | undefined>): string[] {
     const known = new Set(this.files);
-    const configs = new Set(this.files.map((file) => this.configOf(file)));
     const listed = [...configs].flatMap((config) => this.programs.settings(config).names.map((name) => ({ config, file: path.relative(this.root, name) })));
     return [...new Set(listed.filter(({ config, file }) => !known.has(file) && isLanguageFile(file) && this.configOf(file) === config).map(({ file }) => file))];
   }
 
+  private createIndex(): ContractIndex {
+    const configs = new Set(this.files.map((file) => this.configOf(file)));
+    const files = [...this.files, ...this.otherSources(configs)];
+    // With suffixes, the same path can be one of several files.
+    const hasSuffixes = [...configs].some((config) => this.programs.settings(config).options.moduleSuffixes);
+    return new ContractIndex(this.root, files, new Modules(hasSuffixes ? [] : files));
+  }
+
   private scopeOf({ file, node }: FunctionRef): UsageScope | undefined {
-    this.index ??= new ContractIndex(this.root, [...this.files, ...this.otherSources()]);
+    this.index ??= this.createIndex();
     return this.index.scopeOf(file, node);
   }
 

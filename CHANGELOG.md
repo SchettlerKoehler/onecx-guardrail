@@ -5,12 +5,12 @@
 ### Changed
 
 - TypeScript: runs are several times faster, with and without `--staged`.
-  - A tree without changes against `HEAD` is not analyzed at all.
+  - A tree without changes against `HEAD` is not analyzed at all, it always passes. Files marked `skip-worktree` or `assume-unchanged` count as unchanged.
   - Files that are the same as in `HEAD` are only analyzed when other files can change their result (fan-out, callback contracts).
   - The type checker only looks at the usages of functions that exceed a signature limit, and projects with equal compiler options share one program.
   - Cycles and clones are checked in parallel to the metrics.
   - Compiled dependencies are cached in `dist/compile-cache` of the installed package, if it is writable.
-- TypeScript: usages in source files that neither git nor a `tsconfig.json` lists no longer decide a callback contract.
+- TypeScript: usages in source files that neither git nor a `tsconfig.json` lists no longer decide a callback contract. Neither do `this` and `new.target` passed inside of a function.
 - TypeScript: an invalid `tsconfig.json` that only exists in `HEAD` is an error only when the comparison with `HEAD` needs it.
 
 ### Removed

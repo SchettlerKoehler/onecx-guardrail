@@ -4,7 +4,7 @@ import * as ts from 'typescript';
 import { moduleLinks } from './contract-imports';
 import { usesOfDefinition, usesOfName } from './contract-uses';
 import { FunctionNode } from './functions';
-import { binding, member, Modules, nameIn, UNKNOWN } from './value-names';
+import { binding, bindingFile, member, Modules, nameIn, UNKNOWN } from './value-names';
 
 /** Where the usages of a function can be, and the names it can have there; without names, any name. */
 export interface UsageScope {
@@ -26,15 +26,6 @@ class Links {
   }
 }
 
-/** Names of functions and variables at the top level, which are global in a script. */
-function declaredNames(script: ts.SourceFile): string[] {
-  const names = script.statements.flatMap((statement) => {
-    if (ts.isVariableStatement(statement)) return statement.declarationList.declarations.map(({ name }) => name);
-    return ts.isFunctionDeclaration(statement) || ts.isImportEqualsDeclaration(statement) ? [statement.name] : [];
-  });
-  return names.flatMap((name) => (name && ts.isIdentifier(name) ? [name.text] : []));
-}
-
 /**
  * Finds the usages that can influence the callback contract of a function from the syntax of the whole
  * repository, without type information. Members are matched by name alone, so it finds usages of
@@ -42,22 +33,21 @@ function declaredNames(script: ts.SourceFile): string[] {
  * checker follows: where the syntax does not tell the name, the scope is the whole repository.
  */
 export class ContractIndex {
-  private readonly modules: Modules;
   private readonly passed = new Links();
   private readonly called = new Links();
   private readonly stored = new Links();
   /** Files that use a name, by name. */
   private readonly users = new Links();
 
-  constructor(root: string, private readonly files: string[]) {
-    this.modules = new Modules(files);
-    const scripts: ts.SourceFile[] = [];
+  /** Files without imports and exports: what they declare is global, also inside of a namespace. */
+  private readonly scripts = new Set<string>();
+
+  constructor(root: string, private readonly files: string[], private readonly modules: Modules) {
     for (const file of files) {
       const sf = ts.createSourceFile(file, fs.readFileSync(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
       this.visit(sf, file);
-      if (!ts.isExternalModule(sf)) scripts.push(sf);
+      if (!ts.isExternalModule(sf)) this.scripts.add(file);
     }
-    for (const script of scripts) this.addGlobals(script);
   }
 
   private visit(node: ts.Node, file: string): void {
@@ -74,19 +64,19 @@ export class ContractIndex {
     this.users.add(node.text, file);
   }
 
-  /** Other files use what a script declares without an import, also as `globalThis.name`. */
-  private addGlobals(script: ts.SourceFile): void {
-    for (const name of declaredNames(script)) {
-      const place = binding(script.fileName, name);
-      this.stored.add(place, member(name));
-      for (const user of this.users.from(name)) this.stored.add(place, binding(user, name));
-    }
+  /** Places that a value reaches in one step. Globals need no import, and `globalThis.name` works too. */
+  private next(place: string): string[] {
+    const file = bindingFile(place);
+    const name = nameIn(place);
+    const globals = file !== undefined && this.scripts.has(file)
+      ? [member(name), ...[...this.users.from(name)].map((user) => binding(user, name))] : [];
+    return [...this.stored.from(place), ...globals];
   }
 
   /** All places that the function can reach. */
   private reach(start: string[]): string[] {
     const places = new Set(start);
-    for (const place of places) for (const next of this.stored.from(place)) places.add(next);
+    for (const place of places) for (const next of this.next(place)) places.add(next);
     return [...places];
   }
 

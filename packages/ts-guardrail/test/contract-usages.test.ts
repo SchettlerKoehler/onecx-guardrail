@@ -119,6 +119,32 @@ test('a global function of a script is followed into other files', () => {
   assert.equal(isExempt({ 'a.ts': script, 'b.ts': use, 'c.ts': `globalThis.handler(1, 2, '', 3);\n` }), false);
 });
 
+const PASS = `import { external } from 'external';\nexternal(group.handler);\n`;
+
+test('a member of a global namespace is followed into other blocks of the namespace', () => {
+  const files = { 'a.ts': `namespace group { ${HANDLER} }\n`, 'b.ts': PASS };
+  assert.equal(isExempt(files), true);
+  assert.equal(isExempt({ ...files, 'c.ts': `namespace group { handler(1, 2, '', 3); }\n` }), false);
+});
+
+test('a global variable that a script declares inside of a block is followed into other files', () => {
+  const script = `${HANDLER.replace('export ', '')}if (Date.now() > 0) { var other = handler; }\n`;
+  const files = { 'a.ts': script, 'b.ts': `import { external } from 'external';\nexternal(handler);\n` };
+  assert.equal(isExempt(files), true);
+  assert.equal(isExempt({ ...files, 'c.ts': `other(1, 2, '', 3);\n` }), false);
+});
+
+test('a default import that moduleSuffixes leads to another file is followed', () => {
+  const files = {
+    'tsconfig.json': JSON.stringify({ compilerOptions: { module: 'commonjs', moduleSuffixes: ['.ios', ''] } }),
+    'a.ts': 'export default 1;\n',
+    'a.ios.ts': `export default function ${SIGNATURE} { return a; }\n`,
+    'b.ts': `import { external } from 'external';\nimport anything from './a';\nexternal(anything);\n`,
+  };
+  assert.equal(isExempt(files), true);
+  assert.equal(isExempt({ ...files, 'c.ts': `import anything from './a';\nanything(1, 2, '', 3);\n` }), false);
+});
+
 test('a class method passed by reference is followed to an external API', () => {
   const type = `export class Service { handler${SIGNATURE} { return a; } }\n`;
   const use = `import { external } from 'external';\nimport { Service } from './a';\nexternal(new Service().handler);\n`;

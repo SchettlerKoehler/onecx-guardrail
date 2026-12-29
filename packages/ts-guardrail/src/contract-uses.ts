@@ -44,8 +44,7 @@ class Follower {
   storeInMember(name: ts.PropertyName): void {
     const key = ts.isComputedPropertyName(name) ? name.expression : name;
     const text = literalText(key) ?? (key === name && (ts.isIdentifier(key) || ts.isPrivateIdentifier(key)) ? key.text : undefined);
-    if (text !== undefined) this.store(...exportPlaces(this.file, text));
-    else if (!key.getText().startsWith('Symbol.')) this.store(UNKNOWN);
+    this.store(...(text === undefined ? [UNKNOWN] : exportPlaces(this.file, text)));
   }
 
   storeInDefaultExport(): void {
