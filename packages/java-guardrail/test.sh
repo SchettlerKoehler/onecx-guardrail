@@ -127,6 +127,8 @@ grep -q "FAN_OUT_TOO_HIGH" /tmp/gr-err.txt && grep -q "allowed: <= 19" /tmp/gr-e
   && echo "ok   test fan-out output" || { echo "FAIL test fan-out output"; fail=1; }
 newrepo; put Wide src/main/java/demo/Wide.java; git add .
 check "fan-out of 20 fails in production code" "$(run --strict)" 1
+grep -q "FAN_OUT_TOO_HIGH" /tmp/gr-err.txt && grep -q "allowed: <= 15" /tmp/gr-err.txt \
+  && echo "ok   production fan-out output" || { echo "FAIL production fan-out output"; fail=1; }
 
 echo "# json"
 newrepo; put Bad src/Bad.java; git add .

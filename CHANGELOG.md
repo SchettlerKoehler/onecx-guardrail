@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Test files have their own fan-out limit, `thresholds.maxTestFanOut` (default 30), because they use the classes they test and the test framework. `maxFanOut` (15) now applies to production files only: a config that raised it for tests must set `maxTestFanOut`.
+- Test files have their own fan-out limit, `thresholds.maxTestFanOut` (default 30), because they use the classes they test and the test framework. `maxFanOut` (15) now applies to production files only: a config that changed it (raised or lowered) and wants the same limit in tests must set `maxTestFanOut` too.
 
 ## 0.0.8
 
